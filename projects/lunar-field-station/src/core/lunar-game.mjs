@@ -1,5 +1,6 @@
 import terminalCSS from "../ui/lunar-terminal.css";
 import visorCSS from "../ui/lunar-visor.css";
+import extractionVisorCSS from "../ui/lunar-extraction-visor.css";
 import visorHudCSS from "../ui/lunar-visor-hud.css";
 import { installRegolithOptics, LUNAR_LENS } from "../rendering/lunar-cinematic.mjs";
 import * as THREE from "three";
@@ -68,7 +69,7 @@ function bootStep(value, label) {
 }
 
 const terminalStyle = document.createElement("style");
-terminalStyle.textContent = terminalCSS + "\n" + visorCSS + "\n" + visorHudCSS;
+terminalStyle.textContent = terminalCSS + "\n" + visorCSS + "\n" + visorHudCSS + "\n" + extractionVisorCSS;
 document.head.append(terminalStyle);
 
 async function enterLunarStation() {
@@ -236,7 +237,7 @@ let hitStopTimer = 0;
 const speedLinesFx = document.querySelector("#speed-lines-fx");
 const extraction = createExtractionMode({
   isPlaying: () => state.phase === "playing" && !paused,
-  scene, camera, height, t,
+  scene, camera, height, t, dataDestination,
   onThrusterTheme: theme => roverRig.setThrusterTheme?.(theme),
   onChassisChange: id => {
     roverRig.setChassis?.(id);
@@ -1136,7 +1137,7 @@ function updateHud() {
   const transferStatus = state.dataTransfer === "survey" ? t("正在上传初勘记录", "Uploading the preliminary survey")
     : state.dataTransfer === "return" ? t("正在回传任务数据", "Sending the expedition log") : null;
   const arcadeStatus = extraction.active
-    ? t(`肉鸽远征 · 采矿按 E 暴击 / 破译空投抽卡 / 过门叠连击 · 回着陆区撤离或加注深潜`, `Roguelite Extraction · E to Crit / Crack Crates / Fever Gates · Return to Extract or Push Deeper`)
+    ? t(`扫频锁定时按 E · 回收空投模块 · 返回信标撤离或继续深潜`, `Press E on frequency lock · Recover supply modules · Return to the beacon`)
     : arcade.active
       ? t(`极速采集 · 连击 ×${arcade.combo} · 穿越高亮信标或低重力飞跃`, `Arcade Sprint · Combo ×${arcade.combo} · Hit glowing beacons or launch off craters`)
       : null;

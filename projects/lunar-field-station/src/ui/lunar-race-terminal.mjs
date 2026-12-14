@@ -82,6 +82,7 @@ export function installRaceTerminalStyle() {
     .race-dash-head { justify-content:space-between; }
     .race-speed-val { font-size:clamp(34px,5vw,57px);font-weight:650;line-height:.92;min-width:3ch; }
     :is(.race-speed-unit,.race-slope-tag,.race-nitro-state,.race-gear-pill) { font-size:10px;color:var(--visor-muted); }
+    .race-slope-tag { white-space:nowrap; }
     .race-gear-pill { border-inline-start:var(--visor-fine);padding-inline-start:5px; }
     .race-nitro-state:is([data-active="nitro"],[data-active="shock"],[data-ready="shock"]) { color:var(--visor-accent); }
     .race-nitro-track {
@@ -91,6 +92,8 @@ export function installRaceTerminalStyle() {
     .race-nitro-fill:is([data-tier="shock-on"],[data-tier="shock-ready"]) { background:var(--visor-accent); }
     .race-nitro-thresh { position:absolute;left:70%;height:8px;top:-2px;border-left:1px solid var(--visor-accent); }
     .race-controls-hint { display:flex;flex-wrap:wrap;gap:3px 10px;font-size:9px;color:var(--visor-muted); }
+
+    .race-controls-hint span:last-child { white-space:nowrap; }
 
     .race-mobile-btns { display:none;position:absolute;right:var(--race-right);bottom:calc(var(--race-floor) + 64px);gap:6px; }
     body[data-input="touch"] .race-mobile-btns { display:flex; }

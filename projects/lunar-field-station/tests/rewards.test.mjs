@@ -158,3 +158,95 @@ test("race creation and browsing the map selector do not allocate race lighting"
   });
   assert.deepEqual(result,{before:0,launched:1,exited:1});
 });
+
+test("offline expediter preserves a pending yield until a transfer completes once, and cancels on exit", async () => {
+  await reload({ coins: 12, lastTimestamp: now - 5 * 60_000 });
+  await page.clock.install();
+  await page.evaluate(() => {
+    extraction.start({});
+    extraction.openGarage();
+    const expedite = document.querySelector("#ext-off-2x");
+    expedite.click();
+    expedite.click();
+  });
+  assert.equal((await saved()).pendingOfflineYield, 80);
+  assert.match(await page.locator("#ext-relay-transfer").textContent(), /ORBITAL RELAY/);
+  await page.evaluate(() => extraction.stop());
+  await page.clock.runFor(2000);
+  assert.equal((await saved()).coins, 12);
+  assert.equal((await saved()).pendingOfflineYield, 80);
+  await page.evaluate(() => {
+    extraction.start({});
+    extraction.openGarage();
+    const expedite = document.querySelector("#ext-off-2x");
+    expedite.click();
+    expedite.click();
+  });
+  await page.clock.runFor(2000);
+  assert.equal((await saved()).coins, 172);
+  assert.equal((await saved()).pendingOfflineYield, 0);
+  assert.equal((await saved()).rvConverts, 1);
+  await page.clock.resume();
+});
+
+test("the same calibration window applies; a locked frequency opens the first engineering draft", async () => {
+  await reload({ lastTimestamp: now });
+  const outcome = await page.evaluate(() => {
+    const state = { grounded: true, hits: 0, speed: 0, vx: 0, vz: 0, boostCharge: 1 };
+    extraction.start(state);
+    const node = extraction.nodes[0];
+    Object.assign(state, { x: node.x, z: node.z });
+    const instrument = document.querySelector("#ext-resonance");
+    let accepted = false;
+    for (let i = 0; i < 30; i++) {
+      extraction.update(state, .03, i * .03, new modes.THREE.Vector3(node.x, 0, node.z));
+      if (instrument.dataset.inSweet === "true") {
+        accepted = extraction.triggerCritAttempt();
+        break;
+      }
+    }
+    return { accepted, harvested: node.harvested, label: instrument.getAttribute("aria-label"),
+      arc: options.scene.getObjectByName("resonance micro-arc")?.visible,
+      cards: document.querySelectorAll("#ext-modal-backdrop .visor-dialog [data-perk-idx]").length };
+  });
+  assert.deepEqual(outcome, { accepted: true, harvested: true, label: "Laser resonance calibration", arc: true, cards: 3 });
+});
+
+test("recovery shows live range and time, then banks once through the shared decision surface", async () => {
+  await reload({ lastTimestamp: now });
+  const before = await page.evaluate(() => {
+    const { THREE } = modes;
+    const state = { grounded:true, hits:0, speed:0, vx:0, vz:0, boostCharge:1 };
+    const at = (x,z,dt=.02) => {
+      Object.assign(state,{x,z});
+      extraction.update(state,dt,1,new THREE.Vector3(x,0,z));
+    };
+    extraction.start(state);
+    const node = extraction.nodes[0];
+    for (let i=0;i<45&&!node.harvested;i++) at(node.x,node.z,.12);
+    document.querySelector("[data-perk-idx]").click();
+    at(11,0);
+    at(5,0);
+    const clock = document.querySelector("#ext-exit-clock");
+    const approach = !clock.hidden && clock.querySelector("output").value;
+    at(2.70,0);
+    const choice = document.querySelector("#ext-safe-extract");
+    const dialog = choice.closest(".visor-dialog");
+    const untouched = extraction.bankCoins;
+    choice.click();
+    const claim = document.querySelector("#ext-claim-1x");
+    const rate = document.querySelector(".ext-spec-chart[aria-label='Resonance Drill'] output").value;
+    claim.click();
+    const bank = extraction.bankCoins;
+    claim.click();
+    return { approach, dialog:dialog.getAttribute("role"), receipt:dialog.querySelector(".ext-coins").textContent,
+      bank, untouched, final:extraction.bankCoins, rate };
+  });
+  assert.match(before.approach,/^5\.0 m  \/  T−\d+ s$/);
+  assert.equal(before.dialog,"dialog");
+  assert.match(before.receipt,/^T−\d+ s$/);
+  assert.equal(before.rate,"2.85 s");
+  assert.equal(before.untouched,0);
+  assert.ok(before.bank > 0);
+  assert.equal(before.final,before.bank);
+});

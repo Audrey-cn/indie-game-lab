@@ -1,4 +1,5 @@
 import { ballisticHeight, groundDustFan, surveyTicks } from "../rendering/lunar-field-optics.mjs";
+import { createExtractionOptics, resonanceShard } from "../rendering/lunar-extraction-optics.mjs";
 import { softBeam } from "../world/lunar-hero-assets.mjs";
 import * as THREE from "three";
 import { makeMineralStyle } from "../world/lunar-mineral-styles.mjs";
@@ -19,7 +20,7 @@ const WAVE_MULT = [1.0, 1.35, 1.8, 2.3, 2.9];
 
 const SVG = {
   coin: `<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="8,1.5 14,5 14,11 8,14.5 2,11 2,5"/><circle cx="8" cy="8" r="2.2" fill="currentColor" stroke="none"/></svg>`,
-  video: `<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="3" width="13" height="10" rx="1.5"/><polygon points="6.5,5.5 11.2,8 6.5,10.5" fill="currentColor" stroke="none"/></svg>`,
+  link: `<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25"><path d="M2 10a8 8 0 0 1 12 0M4 12a5.4 5.4 0 0 1 8 0M6 14a2.6 2.6 0 0 1 4 0M8 7V2m-2.5 2.5L8 2l2.5 2.5"/></svg>`,
   vip: `<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 12L3.5 4.5L8 8L12.5 4.5L14 12Z"/><line x1="2.5" y1="14" x2="13.5" y2="14"/></svg>`,
   gem: `<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><polygon points="5,2 11,2 14.5,6 8,14 1.5,6"/><line x1="1.5" y1="6" x2="14.5" y2="6"/></svg>`,
   chart: `<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 13.5H14"/><rect x="3" y="8" width="2.2" height="5.5" fill="currentColor" stroke="none"/><rect x="6.9" y="5" width="2.2" height="8.5" fill="currentColor" stroke="none"/><rect x="10.8" y="2.5" width="2.2" height="11" fill="currentColor" stroke="none"/></svg>`,
@@ -37,15 +38,18 @@ const SVG = {
   sun: `<svg class="ext-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="3"/><path d="M8 1.5V3M8 13V14.5M1.5 8H3M13 8H14.5M3.4 3.4L4.5 4.5M11.5 11.5L12.6 12.6M12.6 3.4L11.5 4.5M4.5 11.5L3.4 12.6"/></svg>`,
 };
 
+const ENGINE_BY_LEVEL = [1, 1.15, 1.30, 1.48, 1.68];
+const DRILL_BY_LEVEL = [2.85, 2.50, 2.20, 1.95, 1.75];
+const BATTERY_BY_LEVEL = Array.from({length:5}, (_,i) => BASE_RUN_SECONDS + i*18);
 const UPGRADES = [
   { id: "cargo", icon: SVG.crate, name: "货舱扩容", nameEn: "Cargo Bay", desc: "提升单波最大携带矿石数", descEn: "Carry more ore per wave",
     costs: [90, 220, 460, 880], values: [5, 7, 9, 12, 16], unit: "格" },
   { id: "engine", icon: SVG.rocket, name: "离子引擎", nameEn: "Ion Drive", desc: "推进充能提速 & 满载抗减速", descEn: "Faster boost & cargo torque",
-    costs: [100, 240, 500, 940], values: ["1.0×", "1.15×", "1.30×", "1.48×", "1.68×"], unit: "" },
-  { id: "drill", icon: SVG.bolt, name: "共振钻头", nameEn: "Resonance Drill", desc: "加速采矿 & 扩大暴击甜区", descEn: "Faster harvest & wider crit zone",
-    costs: [85, 210, 440, 840], values: ["1.7s", "1.38s", "1.12s", "0.90s", "0.72s"], unit: "" },
+    costs: [100, 240, 500, 940], values: ENGINE_BY_LEVEL, unit: "×", digits: 2 },
+  { id: "drill", icon: SVG.bolt, name: "谐振钻机", nameEn: "Resonance Drill", desc: "缩短钻切时间、拓宽锁频窗", descEn: "Shorter cut time and wider frequency lock",
+    costs: [85, 210, 440, 840], values: DRILL_BY_LEVEL, unit: " s", digits: 2 },
   { id: "battery", icon: SVG.battery, name: "高能电池", nameEn: "Solar Cell", desc: "延长单局续航 & 降低危区耗电", descEn: "Longer run & lower outer drain",
-    costs: [95, 230, 480, 900], values: ["90s", "108s", "126s", "144s", "165s"], unit: "" },
+    costs: [95, 230, 480, 900], values: BATTERY_BY_LEVEL, unit: " s" },
 ];
 
 const CHASSIS_CLASSES = [
@@ -76,28 +80,28 @@ const CHASSIS_CLASSES = [
 ];
 
 const BOUNTY_DEFS = [
-  { id: "crits3", stat: "crits", goal: 3, reward: 120, name: "精准共振 · 累计 3 次暴击", nameEn: "Trigger 3 Resonance Crits" },
-  { id: "combo4", stat: "maxCombo", goal: 4, reward: 150, name: "狂热连击 · 单局达成 ×4 连击", nameEn: "Reach ×4 FEVER Combo" },
+  { id: "crits3", stat: "crits", goal: 3, reward: 120, name: "锁频勘探 · 累计 3 次谐振采样", nameEn: "Acquire 3 Locked Samples" },
+  { id: "combo4", stat: "maxCombo", goal: 4, reward: 150, name: "连续采样 · 单局达成 4 连采", nameEn: "Record 4 Consecutive Assays" },
   { id: "wave2", stat: "bestWave", goal: 2, reward: 200, name: "深潜先锋 · 冲刺抵达第 2 波", nameEn: "Push Deeper to Wave 2" },
 ];
 
 const SYNERGY_LABEL = {
-  crit: ["磁吸暴击流", "CRIT BUILD"],
-  stunt: ["低重飞车流", "STUNT BUILD"],
-  greed: ["深空赌徒流", "GREED BUILD"],
+  crit: ["谐振回收", "ASSAY"],
+  stunt: ["机动推进", "TRANSIT"],
+  greed: ["外环续航", "ENDURANCE"],
 };
 
 const PERK_POOL = [
   // Synergy 1: Magnet & Crit Build
   { id: "magnet", synergy: "crit", rarity: "rare", icon: SVG.magnet, name: "强磁脉冲", nameEn: "Magnet Pulse",
     stat: "+45% 采集半径", statEn: "+45% Magnet Radius",
-    desc: "远距离锁定矿脉并提升 20% 钻切速度", descEn: "Lock veins farther away & +20% drill speed" },
+    desc: "远距离锁定矿脉并缩短 15% 钻切时长", descEn: "Lock veins farther away & 15% shorter cut time" },
   { id: "overclock", synergy: "crit", rarity: "epic", icon: SVG.bolt, name: "共振超频", nameEn: "Resonance Overclock",
-    stat: "暴击甜区 ×1.6", statEn: "1.6× Crit Window",
-    desc: "大幅拓宽金色甜区，轻松连续触发 ×2 碎裂", descEn: "Widens the gold sweet spot for easy 2× crits" },
+    stat: "锁频窗 ×1.6", statEn: "1.6× Lock Window",
+    desc: "拓宽仪器的锁频窗口，便于命中双倍回收", descEn: "Widens instrument lock bandwidth for double recovery" },
   { id: "splinter", synergy: "crit", rarity: "epic", icon: SVG.burst, name: "晶核裂变", nameEn: "Core Splinter",
-    stat: "暴击 +40% 币 & +2 连击", statEn: "Crit +40% CR & +2 Combo",
-    desc: "每次共振暴击额外炸出 40% 矿币并飙升连击", descEn: "Crits burst +40% bonus credits & +2 combo" },
+    stat: "谐振回报 +40% · 连采 +2", statEn: "Resonance +40% CR & +2 Assays",
+    desc: "锁频成功额外回收 40% 样本价值，并累进 2 级连采", descEn: "Adds 40% return and two consecutive assays on frequency lock" },
   { id: "midas", synergy: "crit", rarity: "legendary", icon: SVG.gem, name: "黄金矿脉", nameEn: "Midas Vein",
     stat: "后续矿值 +35%", statEn: "+35% Ore Value",
     desc: "后续所有采集矿石基础价值稳定提升 35%", descEn: "Boosts all subsequent ore harvests by +35%" },
@@ -110,23 +114,23 @@ const PERK_POOL = [
     stat: "无视满载减速", statEn: "Zero Cargo Drag",
     desc: "抵消货舱满载带来的速度衰减，满舱照样飞驰", descEn: "Eliminates heavy cargo drag completely" },
   { id: "aeroboost", synergy: "stunt", rarity: "epic", icon: SVG.moon, name: "腾空涡轮", nameEn: "Lunar Thruster",
-    stat: "飞跃 +65 币 & 满推进", statEn: "Air Jump +65 CR & Boost",
-    desc: "每次低重力冲坡飞跃直接奖励 65 矿币并回满氮气", descEn: "Crater Air Jumps grant +65 CR & full boost" },
-  { id: "combo_keep", synergy: "stunt", rarity: "legendary", icon: SVG.flame, name: "狂热永动", nameEn: "Fever Overdrive",
-    stat: "连击减速半减 & +25% 倍率", statEn: "Slow Decay & +25% Mult",
-    desc: "连击条衰减减半，且连击收益倍率额外加成 25%", descEn: "Halves combo decay & boosts combo payouts +25%" },
+    stat: "飞跃 80 CR & 满推进", statEn: "Air Jump 80 CR & Full Boost",
+    desc: "每次低重力飞跃奖励基础 80 CR 并回满推进", descEn: "Crater jumps yield a base 80 CR and full boost" },
+  { id: "combo_keep", synergy: "stunt", rarity: "legendary", icon: SVG.flame, name: "连续采样控制器", nameEn: "Assay Retention Controller",
+    stat: "连采窗口 16 s · 每级倍率步长 +0.06", statEn: "16 s Window · +0.06 Mult Step",
+    desc: "延长连采窗口，逐级提高样本收益倍率的增长步长", descEn: "Extends the assay window and increases the payout multiplier per step" },
 
   // Synergy 3: High-Risk Greed & Shield Build
   { id: "battery_surge", synergy: "greed", rarity: "rare", icon: SVG.battery, name: "核能电池包", nameEn: "Cell Surge",
     stat: "+24 秒续航", statEn: "+24s Battery",
     desc: "立即补充 24 秒续航，放心冲刺外圈紫核区", descEn: "Instant +24s battery for outer-rim runs" },
   { id: "aegis", synergy: "greed", rarity: "epic", icon: SVG.shield, name: "等离子护盾", nameEn: "Aegis Shield",
-    stat: "免伤反赚 +100 币", statEn: "Block Hit & +100 CR",
-    desc: "每波充能 1 次护盾：抵消巡检机激光扣时并反赚赏金", descEn: "Blocks 1 patrol hit per wave & pays +100 CR" },
+    stat: "抵消一次撞击 / +120 CR", statEn: "Block Hit & +120 CR",
+    desc: "每波充能 1 次护盾：抵消巡检机激光扣时并反赚赏金", descEn: "Blocks 1 patrol hit per wave & pays +120 CR" },
   { id: "cargo_pod", synergy: "greed", rarity: "legendary", icon: SVG.crate, name: "外挂折叠舱", nameEn: "Aux Cargo Pod",
     stat: "货舱 +4 格 & 危区省电", statEn: "+4 Cargo & Half Drain",
     desc: "临时扩展 4 格货舱并将外圈高危区耗电减半", descEn: "+4 cargo slots & halves outer danger drain" },
-  { id: "deep_greed", synergy: "greed", rarity: "legendary", icon: SVG.vip, name: "深空赌徒", nameEn: "Deep Gambler",
+  { id: "deep_greed", synergy: "greed", rarity: "legendary", icon: SVG.vip, name: "外环富集分析", nameEn: "Outer-Rim Assay",
     stat: "中/危区 +45% 矿值", statEn: "+45% Mid/Outer Value",
     desc: "中区琥珀与危区紫核价值提升 45%，深潜倍率 +0.2×", descEn: "+45% Mid/Outer ore value & +0.2× wave bonus" },
 ];
@@ -206,576 +210,7 @@ function makeRng(seed) {
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
 
-function injectExtractionStyles() {
-  if (document.getElementById("lunar-extract-style")) return;
-  const style = document.createElement("style");
-  style.id = "lunar-extract-style";
-  style.textContent = `
-    #extract-hud {
-      position: fixed;
-      top: max(72px, calc(env(safe-area-inset-top) + 58px));
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 65;
-      pointer-events: none;
-      display: grid;
-      justify-items: center;
-      gap: 6px;
-      font-family: "IBM Plex Mono", "PingFang SC", system-ui, monospace;
-    }
-    #extract-hud[hidden] { display: none !important; }
-    @media (max-width: 600px) {
-      #extract-hud {
-        top: max(86px, calc(env(safe-area-inset-top) + 76px));
-        left: 10px;
-        right: 104px;
-        transform: none;
-        justify-items: start;
-      }
-      .ext-top-row { justify-content: flex-start; gap: 4px; }
-      .ext-zone-pill { font-size: 9.5px; padding: 3px 7px; }
-      body:has(#extract-hud:not([hidden])) #guide { display: none !important; }
-    }
-    @media (min-width: 601px) and (max-height: 500px), (min-width: 601px) and (pointer: coarse) {
-      #extract-hud { top: max(76px, calc(env(safe-area-inset-top) + 70px)); }
-      body:has(#extract-hud:not([hidden])) #guide { display: none !important; }
-    }
-    .ext-top-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; align-items: center; }
-    .ext-zone-pill {
-      padding: 3px 10px;
-      border: 1px solid #94edeb44;
-      background: #070e16d6;
-      font-size: 11px;
-      letter-spacing: .06em;
-      color: #d8eceb;
-    }
-    .ext-zone-pill[data-tier="2"] { border-color: #ffbb6188; color: #ffd79e; }
-    .ext-zone-pill[data-tier="3"] { border-color: #d986ff99; color: #ebc0ff; }
-    .ext-zone-pill[data-full="true"] { border-color: #74ffd8; background: #10362ee8; color: #9effe6; }
-    .ext-combo-pill {
-      padding: 3px 9px;
-      border: 1px solid #ffd28a88;
-      background: #24190bd8;
-      color: #ffe0a3;
-      font-size: 11px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .ext-combo-bar { width: 42px; height: 4px; background: #ffffff22; overflow: hidden; }
-    .ext-combo-bar > i { display: block; height: 100%; background: #ffd28a; width: 100%; }
-    .ext-build-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 460px; }
-    .ext-chip {
-      padding: 2px 7px;
-      border: 1px solid #74ffd855;
-      background: #081520d4;
-      font-size: 10px;
-      color: #b7ece8;
-    }
-    .ext-chip[data-rarity="epic"] { border-color: #c57cff88; color: #e2b8ff; }
-    .ext-chip[data-rarity="legendary"] { border-color: #ffd275aa; color: #ffe09a; }
-    #ext-resonance {
-      pointer-events: auto;
-      width: 248px;
-      padding: 8px 10px;
-      border: 1px solid #74ffd877;
-      background: #060d14e6;
-      box-shadow: 0 10px 28px #000a;
-      display: grid;
-      gap: 5px;
-      text-align: center;
-    }
-    #ext-resonance[hidden] { display: none !important; }
-    .ext-res-title { font-size: 11px; color: #e8f7f5; display: flex; justify-content: space-between; }
-    .ext-res-bar {
-      position: relative;
-      height: 12px;
-      background: #0f1b27;
-      border: 1px solid #a8b4bd44;
-      overflow: hidden;
-    }
-    .ext-res-sweet {
-      position: absolute;
-      top: 0; bottom: 0;
-      background: linear-gradient(90deg, #ffbb6166, #ffd788cc, #ffbb6166);
-      border-inline: 1px solid #ffe4a8;
-    }
-    .ext-res-needle {
-      position: absolute;
-      top: 0; bottom: 0;
-      width: 5px;
-      background: #ffffff;
-      box-shadow: 0 0 10px #74ffd8;
-      transition: background .08s ease, box-shadow .08s ease;
-    }
-    #ext-resonance[data-in-sweet="true"] {
-      border-color: #ffd788dd;
-      box-shadow: 0 0 24px #ffcf6d55, 0 10px 28px #000a;
-    }
-    #ext-resonance[data-in-sweet="true"] .ext-res-needle {
-      background: #fff3b8;
-      box-shadow: 0 0 16px #ffd266, 0 0 6px #ffffff;
-    }
-    #ext-resonance[data-in-sweet="true"] #ext-crit-btn {
-      background: linear-gradient(90deg, #f3c460, #ffe39e);
-      color: #0b1117;
-      border-color: #fff3c8;
-      font-weight: 800;
-      box-shadow: 0 0 16px #ffd26688;
-    }
-    .ext-res-fill { height: 4px; background: #0d1924; overflow: hidden; }
-    .ext-res-fill > div { height: 100%; background: #74ffd8; width: 0%; }
-    #ext-crit-btn {
-      padding: 5px 8px;
-      border: 1px solid #ffd28a88;
-      background: #2d2312;
-      color: #ffe3b0;
-      font: 600 11px/1.1 inherit;
-      cursor: pointer;
-    }
-    #ext-popup {
-      font-size: 15px;
-      font-weight: 700;
-      letter-spacing: .06em;
-      color: #fff6df;
-      text-shadow: 0 0 14px #74ffd8aa, 0 2px 10px #000c;
-      opacity: 0;
-      transform: translateY(6px);
-      transition: opacity .16s ease, transform .16s ease;
-    }
-    #ext-popup[data-show="true"] { opacity: 1; transform: translateY(0); }
-    #ext-popup[data-tone="crit"] { color: #ffd28a; text-shadow: 0 0 18px #ffaa44cc, 0 2px 10px #000c; }
-    #ext-modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 140;
-      background: radial-gradient(circle at 50% 45%, #07101bc4 0%, #03070ee0 100%);
-      backdrop-filter: blur(8px);
-      display: grid;
-      place-items: center;
-      padding: 18px;
-      font-family: Inter, "PingFang SC", system-ui, sans-serif;
-    }
-    #ext-modal-backdrop[data-layout="garage"] {
-      justify-items: end;
-      align-items: center;
-      padding-right: clamp(16px, 3.6vw, 48px);
-      backdrop-filter: none;
-      background: linear-gradient(90deg, transparent 0%, #04081022 36%, #050a14ba 56%, #060b14eb 100%);
-    }
-    /* Mobile Landscape (601px..960px): keep left 3D Showroom completely clear + compact right-docked Hangar panel */
-    @media (min-width: 601px) and (max-width: 960px) {
-      #ext-modal-backdrop[data-layout="garage"] {
-        padding: 10px 12px 10px 10px;
-        background: linear-gradient(90deg, transparent 0%, transparent 42%, #050a14c8 56%, #060b14ee 100%);
-      }
-      #ext-modal-backdrop[data-layout="garage"] .ext-card {
-        width: min(410px, 52vw);
-        max-height: 92vh;
-        padding: 12px 14px;
-        gap: 9px;
-      }
-      #ext-modal-backdrop[data-layout="garage"] .ext-head h2 { font-size: 15px; }
-    }
-    /* Mobile Portrait (<=600px): Top 42% live 3D Showroom window + Bottom 58% docked drawer sheet! */
-    @media (max-width: 600px) {
-      #ext-modal-backdrop[data-layout="garage"] {
-        align-items: end;
-        justify-items: stretch;
-        padding: 0;
-        backdrop-filter: none;
-        background: linear-gradient(180deg, transparent 0%, transparent 34%, #050a14d8 46%, #050a14f6 100%);
-      }
-      #ext-modal-backdrop[data-layout="garage"] .ext-card {
-        width: 100%;
-        max-height: 58vh;
-        padding: 13px 14px max(16px, env(safe-area-inset-bottom));
-        clip-path: none;
-        border-radius: 16px 16px 0 0;
-        border-left: none;
-        border-right: none;
-        border-bottom: none;
-        gap: 9px;
-      }
-      #ext-modal-backdrop[data-layout="garage"] .ext-head h2 { font-size: 15.5px; }
-    }
-    #ext-modal-backdrop[hidden] { display: none !important; }
-    /* Hide gameplay HUD overlays while 3D Hangar Showroom is open so the rotating 3D Rover has a pure, unobstructed stage! */
-    body:has(#ext-modal-backdrop[data-layout="garage"]:not([hidden])) :is(.telemetry, #guide, .navigation, #joystick, .touch-controls, #pause-toggle) {
-      opacity: 0 !important;
-      pointer-events: none !important;
-    }
-    .ext-ico { width: 15px; height: 15px; display: inline-block; vertical-align: -2.5px; flex: none; }
-    .ext-perk-icon .ext-ico { width: 34px; height: 34px; vertical-align: middle; }
-    .ext-chip .ext-ico { width: 11px; height: 11px; vertical-align: -1.5px; margin-right: 3px; }
-    .ext-card {
-      position: relative;
-      width: min(560px, 100%);
-      max-height: min(90vh, 760px);
-      overflow-y: auto;
-      padding: 20px 22px;
-      border: 1px solid #82d8d544;
-      clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
-      background:
-        radial-gradient(circle at 85% 0%, #16364466 0%, transparent 45%),
-        linear-gradient(160deg, #0c1724f0 0%, #070e18f5 100%);
-      color: #edf4f6;
-      box-shadow: 0 28px 70px #000d, inset 0 1px 0 #ffffff1e;
-      display: grid;
-      gap: 12px;
-    }
-    .ext-card::before {
-      content: "";
-      position: absolute;
-      top: 0; left: 0;
-      width: 96px; height: 2px;
-      background: linear-gradient(90deg, #74ffd8, transparent);
-      box-shadow: 0 0 14px #74ffd899;
-    }
-    .ext-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid #96b8c426; padding-bottom: 11px; }
-    .ext-head-title { display: grid; gap: 3px; }
-    .ext-eyebrow { font: 600 9.5px/1 "IBM Plex Mono", monospace; letter-spacing: .2em; color: #74ffd8b8; text-transform: uppercase; }
-    .ext-head h2 { margin: 0; font-size: 18px; letter-spacing: .04em; color: #fffaf0; }
-    .ext-coins {
-      display: inline-flex; align-items: center; gap: 6px;
-      flex-shrink: 0; white-space: nowrap;
-      padding: 5px 11px;
-      border: 1px solid #ffd28a55;
-      background: #221a0dc4;
-      clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
-      font: 700 14px/1 "IBM Plex Mono", monospace;
-      color: #ffd68d;
-    }
-    .ext-banner {
-      padding: 11px 13px;
-      border: 1px solid #74ffd855;
-      border-left: 3px solid #74ffd8;
-      background: linear-gradient(115deg, #0f2630cc 0%, #0a1622cc 100%);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      font-size: 13px;
-    }
-    .ext-banner[data-tone="danger"] { border-color: #ff765b88; border-left-color: #ff694e; background: linear-gradient(115deg, #2b1316dd, #170b0fdd); }
-    .ext-banner[data-tone="risk"] { border-color: #ffbe5599; border-left-color: #ffd275; background: linear-gradient(115deg, #2b1d0de0, #161020e0); }
-    .ext-grade-stamp {
-      display: inline-grid; place-items: center;
-      width: 38px; height: 38px;
-      border: 1.5px solid #ffd275;
-      background: radial-gradient(circle, #ffd27533, transparent);
-      font: 800 20px/1 "IBM Plex Mono", monospace;
-      color: #ffe29e;
-      text-shadow: 0 0 14px #ffae33aa;
-      flex: none;
-    }
-    .ext-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
-    .ext-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 8px 13px;
-      border: 1px solid #96b8c43d;
-      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
-      background: #11202ee0;
-      color: #ebf4f6;
-      font: 600 12px/1.2 inherit;
-      letter-spacing: .04em;
-      cursor: pointer;
-      transition: transform .14s ease, background .14s ease, border-color .14s ease, box-shadow .14s ease;
-    }
-    .ext-btn:hover:not(:disabled), .ext-btn[data-kb-focus="true"] {
-      background: #1b3449;
-      border-color: #94edebcc;
-      box-shadow: 0 0 18px #74ffd833;
-      transform: translateY(-1px);
-    }
-    .ext-btn[data-kb-focus="true"] { outline: 2px solid #74ffd8; outline-offset: 2px; }
-    .ext-btn:disabled { opacity: .42; cursor: not-allowed; }
-    .ext-btn.primary {
-      background: linear-gradient(108deg, #f3d7a4, #fbf0da);
-      color: #0b1117;
-      border-color: #fff3da;
-      font-weight: 760;
-    }
-    .ext-btn.primary:hover:not(:disabled), .ext-btn.primary[data-kb-focus="true"] {
-      background: #fff4df;
-      box-shadow: 0 0 22px #f3d7a455;
-    }
-    .ext-btn.rv {
-      background: linear-gradient(120deg, #12443e, #1f685c);
-      border-color: #74ffd8aa;
-      color: #effffc;
-    }
-    .ext-btn.rv:hover:not(:disabled) { background: linear-gradient(120deg, #195951, #298273); box-shadow: 0 0 20px #74ffd844; }
-    .ext-btn.risk {
-      background: linear-gradient(120deg, #6e3810, #a64d14);
-      border-color: #ffd275cc;
-      color: #fff8eb;
-    }
-    .ext-btn.risk:hover:not(:disabled), .ext-btn.risk[data-kb-focus="true"] {
-      background: linear-gradient(120deg, #8a4614, #c45c19);
-      box-shadow: 0 0 24px #ffae3355;
-    }
-    .ext-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-    @media (max-width: 560px) { .ext-grid { grid-template-columns: 1fr; } }
-    .ext-item {
-      padding: 10px 12px;
-      border: 1px solid #94b8c429;
-      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-      background: linear-gradient(160deg, #101e2cd8, #0a131ed8);
-      display: grid;
-      gap: 6px;
-    }
-    .ext-item-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; color: #f1f7f8; }
-    .ext-item-label { display: inline-flex; align-items: center; gap: 6px; color: #8ff5e2; }
-    .ext-item-label > span { color: #f1f7f8; }
-    .ext-item-desc { font-size: 11px; color: #9ab0bc; line-height: 1.4; }
-    .ext-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 2px; }
-    .ext-cost-tag { display: inline-flex; align-items: center; gap: 4px; font: 700 11.5px/1 "IBM Plex Mono", monospace; color: #ffd28a; }
-    .ext-skins { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
-    .ext-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; transform: rotate(45deg); margin-right: 3px; box-shadow: 0 0 8px currentColor; }
-    .ext-showroom-tag {
-      position: fixed;
-      left: clamp(20px, 4vw, 56px);
-      bottom: clamp(24px, 5vh, 48px);
-      padding: 8px 14px;
-      border: 1px solid #74ffd844;
-      border-left: 3px solid #74ffd8;
-      background: #07111bcc;
-      font: 600 11px/1.4 "IBM Plex Mono", monospace;
-      color: #c8f3ee;
-      letter-spacing: .12em;
-      pointer-events: none;
-    }
-    @media (max-width: 860px) { .ext-showroom-tag { display: none; } }
-    .ext-kb-hint {
-      font: 500 10.5px/1.2 "IBM Plex Mono", monospace;
-      letter-spacing: .08em;
-      color: #8fb2be;
-      opacity: .9;
-    }
-    .ext-log {
-      max-height: 110px;
-      overflow-y: auto;
-      padding: 8px;
-      background: #050a10;
-      border: 1px solid #a8b4bd24;
-      font: 10px/1.4 "IBM Plex Mono", monospace;
-      color: #8fb4bd;
-    }
-    #ext-ad-sim {
-      position: fixed;
-      inset: 0;
-      z-index: 160;
-      background: #020509eb;
-      display: grid;
-      place-items: center;
-      color: #e9f5f5;
-      font-family: "IBM Plex Mono", system-ui, monospace;
-    }
-    #ext-ad-sim[hidden] { display: none !important; }
-    .ext-ad-box {
-      width: min(380px, 90vw);
-      padding: 22px;
-      border: 1px solid #74ffd888;
-      clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
-      background: #0a1520;
-      text-align: center;
-      display: grid;
-      gap: 10px;
-    }
-    .ext-pips { display: inline-flex; gap: 3px; align-items: center; }
-    .ext-pip { width: 10px; height: 5px; background: #1d2d3a; border: 1px solid #486375; }
-    .ext-pip.on { background: #74ffd8; border-color: #b4ffea; box-shadow: 0 0 6px #74ffd888; }
-    .ext-draft-shell {
-      width: min(800px, 96vw);
-      display: grid;
-      gap: 14px;
-      text-align: center;
-    }
-    .ext-draft-head h2 {
-      margin: 0;
-      font-size: 22px;
-      letter-spacing: .08em;
-      color: #fff6e0;
-      text-shadow: 0 0 24px #74ffd877;
-    }
-    .ext-draft-head p { margin: 5px 0 0; font-size: 12px; color: #9eb7c2; }
-    .ext-perk-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-    }
-    @media (max-width: 660px) { .ext-perk-grid { grid-template-columns: 1fr; } }
-    .ext-perk-card {
-      position: relative;
-      overflow: hidden;
-      padding: 18px 15px 16px;
-      border: 1.5px solid #74ffd877;
-      clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
-      background: linear-gradient(165deg, #0e1e2e 0%, #070e17 75%);
-      color: #eef6f8;
-      display: grid;
-      justify-items: center;
-      gap: 8px;
-      cursor: pointer;
-      text-align: center;
-      transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s ease, border-color .18s ease, filter .18s ease;
-    }
-    .ext-perk-card::before {
-      content: "";
-      position: absolute;
-      inset: -40% -60%;
-      background: linear-gradient(115deg, transparent 42%, #ffffff2e 50%, transparent 58%);
-      transform: translateX(-65%);
-      transition: transform .48s ease;
-      pointer-events: none;
-    }
-    .ext-perk-card:hover, .ext-perk-card[data-kb-focus="true"] {
-      transform: translateY(-9px) scale(1.035);
-      box-shadow: 0 22px 48px #000d, 0 0 32px var(--card-glow, #74ffd877), inset 0 0 18px var(--card-glow, #74ffd833);
-      filter: brightness(1.08);
-    }
-    .ext-perk-card:hover::before, .ext-perk-card[data-kb-focus="true"]::before { transform: translateX(65%); }
-    .ext-perk-card[data-rarity="rare"] { --card-glow: #74ffd877; border-color: #74ffd8aa; }
-    .ext-perk-card[data-rarity="epic"] {
-      --card-glow: #c57cff99;
-      border-color: #c57cffcc;
-      background: linear-gradient(165deg, #1d1230 0%, #090814 75%);
-    }
-    .ext-perk-card[data-rarity="legendary"] {
-      --card-glow: #ffbe55aa;
-      border-color: #ffd275ee;
-      background: linear-gradient(165deg, #2d200d 0%, #0d0a06 75%);
-    }
-    .ext-perk-tags { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: center; }
-    .ext-perk-tag {
-      font: 700 9.5px/1 "IBM Plex Mono", monospace;
-      letter-spacing: .10em;
-      padding: 3px 7px;
-      border: 1px solid currentColor;
-    }
-    .ext-perk-syn {
-      font: 600 9.5px/1 inherit;
-      padding: 3px 7px;
-      background: #ffffff14;
-      color: #c8dce6;
-    }
-    .ext-perk-card[data-rarity="rare"] .ext-perk-tag { color: #74ffd8; }
-    .ext-perk-card[data-rarity="epic"] .ext-perk-tag { color: #d89eff; }
-    .ext-perk-card[data-rarity="legendary"] .ext-perk-tag { color: #ffd479; }
-    .ext-perk-icon {
-      display: grid;
-      place-items: center;
-      width: 58px;
-      height: 58px;
-      margin: 4px 0;
-      border: 1px solid var(--card-glow, #74ffd866);
-      background: radial-gradient(circle, var(--card-glow, #74ffd833) 0%, transparent 72%);
-      color: #ffffff;
-      clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
-      filter: drop-shadow(0 0 12px var(--card-glow, #74ffd866));
-    }
-    .ext-perk-name { font-size: 16px; font-weight: 750; color: #fffaf0; letter-spacing: .04em; }
-    .ext-perk-stat {
-      padding: 4px 10px;
-      background: #ffffff14;
-      border: 1px solid #ffffff28;
-      font: 700 11.5px/1.1 "IBM Plex Mono", monospace;
-      color: #ffd788;
-    }
-    .ext-perk-desc { font-size: 11.5px; color: #a8bcc6; line-height: 1.45; }
-    .ext-perk-key {
-      margin-top: 3px;
-      padding: 3px 9px;
-      border: 1px solid #ffffff22;
-      background: #00000044;
-      font: 600 10px/1 "IBM Plex Mono", monospace;
-      color: #9ec0cb;
-      letter-spacing: .08em;
-    }
-    .ext-perk-card[data-kb-focus="true"] .ext-perk-key {
-      border-color: #74ffd8aa;
-      background: #74ffd822;
-      color: #e6fff9;
-    }
-    .ext-draft-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; }
-    .ext-chassis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    @media (max-width: 560px) { .ext-chassis-grid { grid-template-columns: 1fr; } }
-    .ext-chassis-card {
-      padding: 10px;
-      border: 1px solid #96b8c433;
-      clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
-      background: linear-gradient(165deg, #0f1e2de0, #08101ae0);
-      display: grid;
-      gap: 5px;
-      align-content: space-between;
-      transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
-    }
-    .ext-chassis-card[data-active="true"] {
-      border-color: var(--ch-color, #74ffd8);
-      box-shadow: 0 0 18px color-mix(in srgb, var(--ch-color, #74ffd8) 32%, transparent), inset 0 0 12px color-mix(in srgb, var(--ch-color, #74ffd8) 14%, transparent);
-    }
-    .ext-chassis-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
-    .ext-chassis-code { font: 700 10px/1 "IBM Plex Mono", monospace; letter-spacing: .12em; color: var(--ch-color, #74ffd8); }
-    .ext-chassis-tag { font: 600 9px/1 "IBM Plex Mono", monospace; padding: 2px 5px; background: #ffffff14; color: #c7dce4; }
-    .ext-chassis-name { font-size: 13px; font-weight: 740; color: #fffaf0; }
-    .ext-chassis-passive { font-size: 10.5px; color: #9db6c2; line-height: 1.38; min-height: 29px; }
-    .ext-chassis-btns { display: grid; gap: 5px; margin-top: 2px; }
-    .ext-chassis-btns .ext-btn { width: 100%; padding: 6px 8px; font-size: 11px; }
-    .ext-bounty-list { display: grid; gap: 6px; }
-    .ext-bounty-row {
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      padding: 7px 10px;
-      border: 1px solid #96b8c426;
-      background: #0a1522cc;
-      font-size: 11.5px;
-    }
-    .ext-bounty-info { display: grid; gap: 3px; flex: 1; }
-    .ext-bounty-bar { height: 4px; background: #182734; overflow: hidden; }
-    .ext-bounty-bar > i { display: block; height: 100%; background: linear-gradient(90deg, #74ffd8, #ffd275); }
-    #ext-float-layer {
-      position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden;
-      font-family: "IBM Plex Mono", "PingFang SC", system-ui, monospace;
-    }
-    .ext-float-num {
-      position: absolute; left: 0; top: 0;
-      font-weight: 800; letter-spacing: .04em; white-space: nowrap;
-      transform: translate(-50%, -50%);
-      text-shadow: 0 2px 14px #000e, 0 0 18px currentColor;
-      will-change: transform, opacity;
-    }
-    .ext-storm-pill {
-      padding: 4px 11px;
-      border: 1px solid #c06cff77;
-      background: #1a0b2be0;
-      color: #f0abfc;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: .06em;
-      white-space: nowrap;
-    }
-    .ext-storm-pill[data-danger="true"] {
-      border-color: #ff5a7a;
-      background: #3d0c1ee8;
-      color: #ffd0da;
-      box-shadow: 0 0 18px #ff5a7a88;
-    }
-    .ext-storm-vignette {
-      position: fixed; inset: 0; z-index: 57; pointer-events: none;
-      background: radial-gradient(circle at 50% 45%, transparent 48%, #c026d366 100%);
-      opacity: 0; transition: opacity .2s ease;
-    }
-  `;
-  document.head.append(style);
-}
-
-export function createExtractionMode({ scene, camera, height, t, isPlaying = () => true, onThrusterTheme, onChassisChange, onHitStop, onPauseChange, onRestartRun, onExitMenu, onJuice, onSectorTerrain }) {
-  injectExtractionStyles();
+export function createExtractionMode({ scene, camera, height, dataDestination, t, isPlaying = () => true, onThrusterTheme, onChassisChange, onHitStop, onPauseChange, onRestartRun, onExitMenu, onJuice, onSectorTerrain }) {
   const profile = loadProfile();
   const analytics = [];
 
@@ -794,8 +229,9 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   extractRing.position.set(0, height(0, 0) + 0.08, 0);
   extractRing.visible = false;
   group.add(extractRing);
+  const optics = createExtractionOptics(group, dataDestination, height);
 
-  // Flying magnetized shards absorbed into rover on harvest / crate open / fever gate
+  // Shared ballistic chip pool for samples, crates and checkpoints.
   const shardGeo = new THREE.OctahedronGeometry(0.08, 0);
   const shardMat = new THREE.MeshBasicMaterial({ color: 0xaaa49a, toneMapped: true });
   const flyingShards = new THREE.InstancedMesh(shardGeo, shardMat, 48);
@@ -821,26 +257,6 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     r.dur = 0.52;
     r.maxScale = maxScale;
     r.mesh.visible = true;
-  }
-
-  // Keep reward feedback legible in one HUD readout, never floated over a mesh.
-  const floatLayer = document.createElement("div");
-  floatLayer.id = "ext-float-layer";
-  floatLayer.hidden = true;
-  document.body.append(floatLayer);
-  const floatingNums = [];
-  function spawnFloatingNumber(_worldPos, text, _color, big = false) {
-    clearFloatingNumbers();
-    const el = document.createElement("div");
-    el.className = "ext-float-num";
-    el.textContent = text;
-    floatLayer.append(el);
-    floatLayer.hidden = false;
-    floatingNums.push({el,t:0,dur:big?1.7:1.1});
-  }
-  function clearFloatingNumbers() {
-    while (floatingNums.length) floatingNums.pop().el.remove();
-    floatLayer.hidden = true;
   }
 
   // Reusable 3D procedural pool: 10 Multi-Spire Faceted Hexagonal Crystal Clusters (reusing lunar-mineral-styles!)
@@ -1047,23 +463,33 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   hud.hidden = true;
   hud.innerHTML = `
     <div class="ext-top-row">
+      <span class="ext-kicker">SELENE–07 / DEEP SURVEY</span>
       <div id="ext-zone-badge" class="ext-zone-pill" data-tier="1" data-full="false"></div>
-      <div id="ext-storm-pill" class="ext-storm-pill" data-danger="false">⚡ 风暴圈 34m</div>
+      <div id="ext-storm-pill" class="ext-storm-pill" data-danger="false"></div>
+      <div id="ext-build-chips" class="ext-build-chips"></div>
+    </div>
+    <div class="ext-readout">
       <div id="ext-combo-badge" class="ext-combo-pill" hidden>
-        <span id="ext-combo-text">×1</span>
-        <span class="ext-combo-bar"><i id="ext-combo-fill"></i></span>
+        <span class="ext-kicker">${t("连采倍率", "ASSAY MULT")}</span>
+        <span id="ext-combo-text">×1.00</span>
+        <span class="ext-combo-bar" aria-hidden="true"><i id="ext-combo-fill"></i></span>
       </div>
+      <div id="ext-popup" data-show="false" role="status"></div>
     </div>
-    <div id="ext-build-chips" class="ext-build-chips"></div>
-    <div id="ext-resonance" hidden>
-      <div class="ext-res-title"><span id="ext-res-name"></span><span id="ext-res-val"></span></div>
-      <div class="ext-res-bar"><div class="ext-res-sweet"></div><div class="ext-res-needle"></div></div>
-      <div class="ext-res-fill"><div></div></div>
+    <section id="ext-resonance" aria-label="${t("激光谐振频率校准仪", "Laser resonance calibration")}" hidden>
+      <header class="ext-res-title">
+        <span class="ext-kicker">${t("激光谐振校准", "LASER RESONANCE")}</span><output id="ext-res-val"></output>
+      </header>
+      <div class="ext-res-bar" aria-hidden="true"><div class="ext-res-sweet"></div><div class="ext-res-needle"></div></div>
+      <div class="ext-res-scale" aria-hidden="true"><span>18.4</span><span>22.6</span><span>26.8 kHz</span></div>
+      <div class="ext-res-source"><span id="ext-res-name"></span><div class="ext-res-fill" aria-hidden="true"><div></div></div></div>
       <button type="button" id="ext-crit-btn"></button>
-    </div>
-    <div id="ext-popup" data-show="false"></div>
+    </section>
+    <div id="ext-exit-clock" hidden><span class="ext-kicker">${t("撤离信标", "RECOVERY BEACON")}</span><output id="ext-exit-readout"></output></div>
   `;
   document.body.append(hud);
+  const exitClock = hud.querySelector("#ext-exit-clock");
+  const exitReadout = hud.querySelector("#ext-exit-readout");
   const zoneBadge = hud.querySelector("#ext-zone-badge");
   const stormPill = hud.querySelector("#ext-storm-pill");
   const comboBadge = hud.querySelector("#ext-combo-badge");
@@ -1084,13 +510,26 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
 
   const modalBackdrop = document.createElement("div");
   modalBackdrop.id = "ext-modal-backdrop";
+  modalBackdrop.className = "visor-dialog-scrim";
   modalBackdrop.hidden = true;
   document.body.append(modalBackdrop);
+  modalBackdrop.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || modalBackdrop.hidden || modalBackdrop.inert) return;
+    const actions = [...modalBackdrop.querySelectorAll("button:not([disabled]):not([hidden])")];
+    const edge = event.shiftKey ? actions[0] : actions.at(-1);
+    const wrap = event.shiftKey ? actions.at(-1) : actions[0];
+    if (wrap && (document.activeElement === edge || !actions.includes(document.activeElement))) {
+      event.preventDefault();
+      wrap.focus();
+    }
+  });
 
-  const adSim = document.createElement("div");
-  adSim.id = "ext-ad-sim";
-  adSim.hidden = true;
-  document.body.append(adSim);
+
+  const relayOverlay = document.createElement("div");
+  relayOverlay.id = "ext-relay-transfer";
+  relayOverlay.className = "visor-dialog-scrim";
+  relayOverlay.hidden = true;
+  document.body.append(relayOverlay);
 
   let active = false;
   let modalOpen = false;
@@ -1172,9 +611,9 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   }
   function engineScale() {
     const chBonus = activeChassisId() === "falcon" ? 0.22 : activeChassisId() === "ufo" ? 0.28 : 0;
-    return [1, 1.15, 1.30, 1.48, 1.68][profile.levels.engine - 1] + runPerks.turbo * 0.25 + chBonus;
+    return ENGINE_BY_LEVEL[profile.levels.engine - 1] + runPerks.turbo * 0.25 + chBonus;
   }
-  function harvestSeconds() { return [2.85, 2.50, 2.20, 1.95, 1.75][profile.levels.drill - 1] * (runPerks.magnet ? 0.85 : 1); }
+  function harvestSeconds() { return DRILL_BY_LEVEL[profile.levels.drill - 1] * (runPerks.magnet ? 0.85 : 1); }
   function sweetHalfWidth() { return Math.min(0.42, (0.13 + (profile.levels.drill - 1) * 0.032) * (runPerks.overclock ? 1.6 : 1)); }
   function harvestRadius() {
     const chMag = activeChassisId() === "titan" ? 0.35 : activeChassisId() === "ufo" ? 0.50 : 0;
@@ -1184,6 +623,43 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   function outerDrainScale() {
     const base = Math.max(1.05, 1.55 - (profile.levels.battery - 1) * 0.12);
     return runPerks.cargoPod ? 1 + (base - 1) * 0.5 : base;
+  }
+
+  // Each graph is normalized only to its own physical unit, not a synthetic rarity score.
+  function specChart({ now, next = null, limit, unit = "", digits = 0, label }) {
+    const fullScale = Math.max(1, limit ?? 0, now, next ?? 0);
+    const row = (name, value, projected = false) => `
+      <label class="${projected ? "spec-next" : "spec-current"}">
+        <span>${name}</span><progress value="${value}" max="${fullScale}"></progress>
+        <output>${value.toFixed(digits)}${unit}</output>
+      </label>`;
+    return `<div class="ext-spec-chart" role="group" aria-label="${label}">
+      ${row(t("现行", "LIVE"), now)}
+      ${next != null ? row(t("整备后", "REFIT"), next, true) : ""}
+    </div>`;
+  }
+
+  function perkChart(p) {
+    const time = Math.max(0, currentState?.time || 0);
+    const charge = Math.round((currentState?.boostCharge || 0) * 100);
+    const cutWindow = sweetHalfWidth();
+    const nextWindow = Math.min(.42, (.13 + (profile.levels.drill - 1) * .032) * 1.6);
+    const table = {
+      magnet: [harvestRadius(), harvestRadius() + (3.15 + (profile.levels.drill - 1) * .35) * .45, " m", 1, "锁定半径", "Lock radius"],
+      overclock: [cutWindow * 200, nextWindow * 200, "%", 0, "全量程锁频窗", "Lock bandwidth"],
+      splinter: [runPerks.splinter * 40, (runPerks.splinter + 1) * 40, "%", 0, "谐振回收加成", "Resonant yield bonus"],
+      midas: [runPerks.midas * 35, (runPerks.midas + 1) * 35, "%", 0, "基础矿值加成", "Assay value bonus"],
+      turbo: [charge, 100, "%", 0, "推进储能", "Thruster charge"],
+      feather: [runPerks.feather || activeChassisId() === "ufo" ? 0 : 14, 0, "%", 0, "满载推进折损", "Full-load thrust loss"],
+      aeroboost: [runPerks.aeroboost ? 80 * runPerks.aeroboost : 25, 80 * (runPerks.aeroboost + 1), " CR", 0, "基础跃迁回报", "Base jump return"],
+      combo_keep: [runPerks.comboKeep ? 16 : 9.5, 16, " s", 1, "连采有效时长", "Assay retention"],
+      battery_surge: [time,time + 24," s",0,"剩余电量换算","Battery endurance"],
+      aegis: [aegisCharges,aegisCharges + 1,"",0,"护盾次数","Shield charges"],
+      cargo_pod: [maxCargo(),maxCargo() + 4,"",0,"货舱容量","Cargo slots"],
+      deep_greed: [runPerks.deepGreed * 45,(runPerks.deepGreed + 1) * 45,"%",0,"外圈矿值加成","Outer-zone value bonus"],
+    };
+    const [now,next,unit,digits,zh,en] = table[p.id];
+    return specChart({now,next,unit,digits,label:t(zh,en)});
   }
 
   function renderBuildChips() {
@@ -1210,9 +686,13 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     popupTimer = 1.65;
   }
 
-  function spawnShards(origin, colorHex, count = 10) {
+  function spawnShards(origin, colorHex, count = 10, calibrated = false) {
     for (let i = 0; i < count; i++) {
       if (shardPool.length >= 48) shardPool.shift();
+      if (calibrated) {
+        shardPool.push(resonanceShard(origin, colorHex, i));
+        continue;
+      }
       const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
       shardPool.push({
         x: origin.x + Math.cos(angle) * 0.35,
@@ -1236,6 +716,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       collarRockMat.color.setHex(activeBiome.rock ?? 0x5c5852);
     }
     extractRing.position.set(0, height(0, 0) + 0.08, 0);
+    optics.reset();
 
     const placed = [{ x: 0, z: 0, r: 4.8 }, { x: HABITAT_POS.x, z: HABITAT_POS.z, r: HABITAT_POS.avoid }];
 
@@ -1383,24 +864,19 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       currentState.boostCharge = Math.min(1, currentState.boostCharge + (isCrit ? 0.55 : 0.25));
       currentState.boostLocked = false;
     }
-    spawnShards(node.group.position, node.jackpot ? 0xffd275 : node.color, isCrit ? 18 : 10);
+    if (isCrit) optics.resonate(node.group.position);
+    spawnShards(node.group.position, node.jackpot ? 0xffd275 : node.color, isCrit ? 18 : 10, isCrit);
     if (isCrit || node.jackpot) {
-      spawnShockwave(node.group.position, node.jackpot ? 0xffd275 : 0x74ffd8, isCrit ? 5.2 : 4.2);
+      if (!isCrit) spawnShockwave(node.group.position, 0xffd275, 4.2);
       onHitStop?.(isCrit ? 0.038 : 0.026);
     }
-    spawnFloatingNumber(
-      node.group.position,
-      isCrit ? `+${value} CRIT ×${combo}!` : `+${value}`,
-      isCrit ? "#ffd788" : node.jackpot ? "#ffe29a" : "#74ffd8",
-      isCrit || node.jackpot,
-    );
     track(isCrit ? "ore_crit" : "ore_harvest", { wave, tier: node.tier, jackpot: node.jackpot, combo, value });
     flash(
       isCrit
-        ? t(`共振暴击 ×${combo}！+${value} 矿币`, `CRIT ×${combo}! +${value}`)
+        ? t(`谐振锁定 / +${value} CR`, `RESONANCE LOCK / +${value} CR`)
         : node.jackpot
-          ? t(`高压富矿拿下！+${value} 矿币`, `JACKPOT VEIN! +${value}`)
-          : t(`采集成功（×${combo}）+${value}`, `HARVESTED (×${combo}) +${value}`),
+          ? t(`高密度样本 / +${value} CR`, `DENSE CORE / +${value} CR`)
+          : t(`样本入舱 / +${value} CR`, `CARGO RECEIVED / +${value} CR`),
       isCrit || node.jackpot ? "crit" : "normal",
     );
     onJuice?.({ crit: isCrit || node.jackpot, value, tier: node.tier });
@@ -1408,7 +884,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     resBox.hidden = true;
     // Trigger 3-Choose-1 Roguelite Perk Card Draft on 1st & 4th harvest of Wave 1!
     if (wave === 1 && (harvestsThisWave === 1 || harvestsThisWave === 4)) {
-      openPerkDraftModal(t("战术模块三选一 · 构筑强化", "TACTICAL PERK DRAFT · CHOOSE ONE"));
+      openPerkDraftModal(t("整备协议 · 选装一件子系统", "REFIT PROTOCOL / SELECT ONE SUBSYSTEM"));
     }
   }
 
@@ -1473,12 +949,12 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     }
 
     function renderDraft() {
-      const rvIco = profile.noAdsPass ? SVG.vip : SVG.video;
+      const relayIcon = SVG.link;
       modalBackdrop.innerHTML = `
-        <div class="ext-draft-shell">
+        <div class="ext-draft-shell visor-dialog" data-visor-size="draft" role="dialog" aria-modal="true" aria-labelledby="ext-dialog-title">
           <div class="ext-draft-head">
-            <div class="ext-eyebrow">SELENE-07 // TACTICAL AUGMENTATION MODULE</div>
-            <h2>${titleText}</h2>
+            <div class="ext-eyebrow visor-dialog-kicker">SELENE-07 // FLIGHT SUBSYSTEMS / MANIFEST</div>
+            <h2 id="ext-dialog-title">${titleText}</h2>
             <p>${t(`第 ${wave} 波远征 · 已装 ${equippedPerks.length} 枚模块`, `Wave ${wave} · ${equippedPerks.length} active perks`)}</p>
           </div>
           <div class="ext-perk-grid">
@@ -1491,6 +967,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
                 <div class="ext-perk-icon">${p.icon}</div>
                 <div class="ext-perk-name">${t(p.name, p.nameEn)}</div>
                 <div class="ext-perk-stat">${t(p.stat, p.statEn)}</div>
+                ${perkChart(p)}
                 <div class="ext-perk-desc">${t(p.desc, p.descEn)}</div>
                 <div class="ext-perk-key">[ ${idx + 1} ] ${idx === selectedIdx ? t("ENTER 确认装备", "ENTER TO EQUIP") : t("点击或方向键选择", "SELECT")}</div>
               </button>
@@ -1498,10 +975,10 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
           </div>
           <div class="ext-draft-actions">
             <button type="button" class="ext-btn rv" id="ext-draft-reroll">
-              ${rvIco}<span>${profile.noAdsPass ? "VIP " : ""}${t("刷新卡池 [R]", "Reroll [R]")}</span>
+              ${relayIcon}<span>${t("重扫描模块目录 [R]", "Rescan Module Index [R]")}</span>
             </button>
             <button type="button" class="ext-btn rv" id="ext-draft-all">
-              ${rvIco}<span>${profile.noAdsPass ? "VIP " : ""}${t("全都要！激活 3 张 [F]", "Take All 3 [F]")}</span>
+              ${relayIcon}<span>${t("请求三模块联装 [F]", "Request All 3 Modules [F]")}</span>
             </button>
           </div>
           <div class="ext-kb-hint">${t("[← / → / A / D] 切换卡片  ·  [Enter / 空格] 确认装备  ·  [1 / 2 / 3] 快捷选择", "[← / → / A / D] Focus Card  ·  [Enter / Space] Equip  ·  [1 / 2 / 3] Quick Pick")}</div>
@@ -1512,16 +989,16 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         btn.addEventListener("click", () => pickCard(cards[Number(btn.dataset.perkIdx)]));
       }
       modalBackdrop.querySelector("#ext-draft-reroll").addEventListener("click", () => {
-        runSimulatedRV("roguelite_reroll", () => {
+        requestOrbitalRelay("roguelite_reroll", () => {
           cards = drawThreePerks();
           renderDraft();
         });
       });
       modalBackdrop.querySelector("#ext-draft-all").addEventListener("click", () => {
-        runSimulatedRV("roguelite_take_all", () => {
+        requestOrbitalRelay("roguelite_take_all", () => {
           for (const p of cards) applyPerk(p);
           track("roguelite_take_all", { wave, perks: cards.map(p => p.id) });
-          flash(t("3 张战术模块全部激活！", "ALL 3 TACTICAL PERKS ACTIVATED!"), "crit");
+          flash(t("三模块联装完成", "SUBSYSTEM BUS / 3 MODULES ONLINE"), "crit");
           onJuice?.({ crit: true, value: 0, tier: 3 });
           closeDraft();
         });
@@ -1529,7 +1006,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     }
 
     bindModalKeyHandler(event => {
-      if (!modalOpen || !adSim.hidden) return;
+      if (!modalOpen || !relayOverlay.hidden) return;
       if (event.code === "ArrowLeft" || event.code === "KeyA") {
         event.preventDefault();
         selectedIdx = (selectedIdx + cards.length - 1) % cards.length;
@@ -1566,35 +1043,36 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     modalBackdrop.dataset.layout = "center";
     onPauseChange?.(true);
     const nextWave = wave + 1;
+    const remainingSeconds = Math.max(0, Math.ceil(currentState?.time || 0));
     const nextMult = (WAVE_MULT[Math.min(nextWave - 1, WAVE_MULT.length - 1)] + runPerks.deepGreed * 0.2).toFixed(2);
     const riskBonus = Math.min(450, Math.round(unbankedCoins * 0.22));
     let focusIdx = 1; // Default highlight Push Deeper for arcade thrill (Left/Right switches to Safe Extract!)
 
     function renderDecision() {
       modalBackdrop.innerHTML = `
-        <div class="ext-card">
+        <div class="ext-card visor-dialog" role="dialog" aria-modal="true" aria-labelledby="ext-dialog-title">
           <div class="ext-head">
             <div class="ext-head-title">
-              <span class="ext-eyebrow">EXTRACTION PAD // WAVE ${wave} CHECKPOINT</span>
-              <h2>${t(`抵达撤离点 · 第 ${wave} 波抉择`, `Extraction Pad · Wave ${wave} Decision`)}</h2>
+              <span class="ext-eyebrow visor-dialog-kicker">RECOVERY BEACON / SECTOR ${wave}</span>
+              <h2 id="ext-dialog-title">${t(`信标已锁定 · 第 ${wave} 扇区`, `Extraction Pad · Wave ${wave} Decision`)}</h2>
             </div>
-            <span class="ext-coins">${SVG.coin} ${unbankedCoins}</span>
+            <span class="ext-coins" aria-label="${t("接入时电量余窗", "Battery at docking")}">T−${String(remainingSeconds).padStart(2,"0")} s</span>
           </div>
           <div class="ext-banner" data-tone="risk">
             <div>
-              <strong>${t(`携带战利品：${unbankedCoins} 矿币 · 已构筑 ${equippedPerks.length} 枚肉鸽模块`, `Haul: ${unbankedCoins} CR · ${equippedPerks.length} Active Perks`)}</strong>
+              <strong>${t(`货单：${unbankedCoins} CR · 已装 ${equippedPerks.length} 件子系统`, `Haul: ${unbankedCoins} CR · ${equippedPerks.length} Active Perks`)}</strong>
               <div style="font-size:12px;color:#e5d2b3;margin-top:4px;line-height:1.5;">
-                ${t(`见好就收立即安全入库？还是保留全套肉鸽模块、重塑全新地貌扇区，加注冲刺第 ${nextWave} 波（矿值 ×${nextMult} + 额外立奖 +${riskBonus} 矿币）？`,
+                ${t(`确认撤离即可回收货物。继续推进会保留模块，进入第 ${nextWave} 扇区（矿值 ×${nextMult}，探测奖励 +${riskBonus} CR）。`,
                   `Bank safely in the Hangar, or keep your entire build and push into a fresh procedural Wave ${nextWave} (${nextMult}× ore value + ${riskBonus} bonus + free Perk Draft)?`)}
               </div>
             </div>
           </div>
           <div class="ext-btn-row" style="justify-content:space-between;">
-            <button type="button" class="ext-btn primary" id="ext-safe-extract" data-kb-focus="${focusIdx === 0}">
+            <button type="button" class="ext-btn primary visor-primary" id="ext-safe-extract" data-kb-focus="${focusIdx === 0}">
               ${SVG.check}<span>${t(`安全撤离入库（+${unbankedCoins}）`, `Safe Extract (+${unbankedCoins})`)}</span>
             </button>
             <button type="button" class="ext-btn risk" id="ext-push-deeper" data-kb-focus="${focusIdx === 1}">
-              ${SVG.flame}<span>${t(`加注深潜 · 第 ${nextWave} 波（×${nextMult} & 免费三选一）`, `Push Deeper · Wave ${nextWave} (${nextMult}× & Draft)`)}</span>
+              ${SVG.flame}<span>${t(`继续深潜 · 扇区 ${nextWave} / ×${nextMult}`, `Push Deeper · Wave ${nextWave} (${nextMult}× & Draft)`)}</span>
             </button>
           </div>
           <div class="ext-kb-hint" style="text-align:center;">${t("[← / → / A / D] 切换选项  ·  [Enter / 空格] 确认执行", "[← / → / A / D] Switch  ·  [Enter / Space] Confirm")}</div>
@@ -1631,11 +1109,11 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       sectorSeed = (sectorSeed * 1664525 + Date.now()) >>> 0;
       generateSector(sectorSeed);
       track("push_deeper", { wave, riskBonus, unbankedCoins, perks: equippedPerks.length });
-      openPerkDraftModal(t(`第 ${wave} 波深潜开启 · 免费三选一强化`, `WAVE ${wave} ENGAGED · BONUS PERK DRAFT`));
+      openPerkDraftModal(t(`推进至第 ${wave} 扇区 · 选装子系统`, `SECTOR ${wave} / SUBSYSTEM REFIT`));
     }
 
     bindModalKeyHandler(event => {
-      if (!modalOpen || !adSim.hidden) return;
+      if (!modalOpen || !relayOverlay.hidden) return;
       if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyA", "KeyD"].includes(event.code)) {
         event.preventDefault();
         focusIdx = 1 - focusIdx;
@@ -1658,48 +1136,54 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       completeHarvest(activeNode, true);
     } else {
       activeNode.progress = Math.min(0.95, activeNode.progress + 0.22);
-      flash(t("偏离甜区 · 加速钻切", "Missed sweet spot · +22%"), "normal");
+      flash(t("频率偏离 · 钻切进度 +22%", "DETUNED · CUT ADVANCE +22%"), "normal");
     }
     return true;
   }
 
   critBtn.addEventListener("click", () => triggerCritAttempt());
 
-  function runSimulatedRV(placement, onReward) {
+  // Legacy persisted field names retain save compatibility. The uplink is entirely local.
+  let relayTimer = null;
+  function resetRelay() {
+    clearInterval(relayTimer);
+    relayTimer = null;
+    relayOverlay.hidden = true;
+    modalBackdrop.inert = false;
+  }
+
+  function requestOrbitalRelay(placement, onReward) {
+    if (relayTimer !== null) return;
     profile.rvOffers += 1;
-    track("rv_offer", { placement, noAdsPass: profile.noAdsPass });
-    if (profile.noAdsPass) {
+    track("relay_requested", { placement });
+    const complete = () => {
+      resetRelay();
       profile.rvConverts += 1;
       saveProfile(profile);
-      track("rv_complete", { placement, skippedByVip: true });
+      track("relay_completed", { placement, direct: profile.noAdsPass });
       onReward();
-      return;
-    }
-    let left = 2;
-    adSim.hidden = false;
-    const renderAd = () => {
-      adSim.innerHTML = `
-        <div class="ext-ad-box">
-          <div style="font-size:11px;color:#74ffd8;letter-spacing:.12em;">REWARDED VIDEO · DEMO SIMULATION</div>
-          <div style="font-size:15px;">${t("模拟激励视频播放中（展示变现转化卡点）", "Simulated Rewarded Ad (Monetization Prototype)")}</div>
-          <div style="font-size:24px;color:#ffd28a;">${left}s</div>
-          <div style="font-size:11px;color:#9ab1bc;">Placement: <code>${placement}</code></div>
-        </div>
-      `;
     };
-    renderAd();
-    const timer = setInterval(() => {
-      left -= 1;
-      if (left <= 0) {
-        clearInterval(timer);
-        adSim.hidden = true;
-        profile.rvConverts += 1;
-        saveProfile(profile);
-        track("rv_complete", { placement, skippedByVip: false });
-        onReward();
-      } else {
-        renderAd();
-      }
+    if (profile.noAdsPass) { complete(); return; }
+    let left = 2;
+    const focused = document.activeElement;
+    relayOverlay.innerHTML = `
+      <section class="ext-relay-card visor-dialog" data-visor-size="relay" role="dialog" aria-modal="true" aria-labelledby="ext-relay-title" tabindex="-1">
+        <div class="visor-dialog-kicker">SELENE / ORBITAL RELAY</div>
+        <h2 id="ext-relay-title">${t("轨道中继 · 加急传输", "Priority Uplink")}</h2>
+        <p>${t("同步货单与地面回收节点。无需联网。", "Syncing cargo manifest with ground recovery. Local operation.")}</p>
+        <output class="ext-relay-timer" aria-live="polite">T−02 s</output>
+      </section>`;
+    relayOverlay.hidden = false;
+    modalBackdrop.inert = true;
+    const relayCard = relayOverlay.querySelector("section");
+    relayCard.focus();
+    relayCard.addEventListener("keydown", event => { if (event.key === "Tab") event.preventDefault(); });
+    const count = relayCard.querySelector("output");
+    relayTimer = setInterval(() => {
+      if (--left <= 0) {
+        complete();
+        if (focused?.isConnected && document.activeElement === document.body) focused.focus({preventScroll:true});
+      } else count.textContent = "T−01 s";
     }, 800);
   }
 
@@ -1709,12 +1193,12 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     modalBackdrop.dataset.layout = "center";
     onPauseChange?.(true);
     profile.rvOffers += 1;
-    track("rv_offer", { placement: "emergency_rescue", wave, atRiskCoins: unbankedCoins });
+    track("recovery_beacon_call", { wave, atRiskCoins: unbankedCoins });
     let focusIdx = 0;
 
     function doRescue() {
       clearModalKeyHandler();
-      runSimulatedRV("emergency_rescue", () => {
+      requestOrbitalRelay("emergency_rescue", () => {
         revivedThisRun = true;
         if (currentState) {
           currentState.time = 28;
@@ -1724,7 +1208,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         modalBackdrop.hidden = true;
         modalOpen = false;
         onPauseChange?.(false);
-        flash(t("空投电池接入！+28 秒速返基地！", "BATTERY DROP! +28s SPRINT TO PAD!"), "crit");
+        flash(t("应急电池接入 / +28 s / 建议撤离", "EMERGENCY CELL ONLINE / +28 s / RETURN ADVISED"), "crit");
       });
     }
     function doGiveup() {
@@ -1735,13 +1219,13 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       openGarageModal({ extractedCoins: 0, forfeited: true });
     }
     function renderRescue() {
-      const rvIco = profile.noAdsPass ? SVG.vip : SVG.video;
+      const relayIcon = SVG.link;
       modalBackdrop.innerHTML = `
-        <div class="ext-card">
+        <div class="ext-card visor-dialog" role="dialog" aria-modal="true" aria-labelledby="ext-dialog-title">
           <div class="ext-head">
             <div class="ext-head-title">
-              <span class="ext-eyebrow">CRITICAL ALERT // POWER DEPLETED</span>
-              <h2>${t("电量耗尽 · 危急撤离", "Battery Depleted · Emergency")}</h2>
+              <span class="ext-eyebrow visor-dialog-kicker">CRITICAL ALERT // POWER DEPLETED</span>
+              <h2 id="ext-dialog-title">${t("主电池耗尽 · 应急回收", "Battery Depleted · Emergency")}</h2>
             </div>
             <span class="ext-coins">${SVG.coin} ${profile.coins}</span>
           </div>
@@ -1753,7 +1237,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
           </div>
           <div class="ext-btn-row" style="justify-content:space-between;">
             <button type="button" class="ext-btn rv" id="ext-rescue-rv" data-kb-focus="${focusIdx === 0}">
-              ${rvIco}<span>${profile.noAdsPass ? "VIP " : ""}${t("轨道空投电池（+28 秒继续撤离）", "Orbital Battery Drop (+28s Rescue)")}</span>
+              ${relayIcon}<span>${t("轨道空投电池（+28 秒继续撤离）", "Orbital Battery Drop (+28s Rescue)")}</span>
             </button>
             <button type="button" class="ext-btn" id="ext-rescue-giveup" data-kb-focus="${focusIdx === 1}">
               <span>${t("放弃货舱，进入机库", "Forfeit Cargo → Hangar")}</span>
@@ -1766,7 +1250,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       modalBackdrop.querySelector("#ext-rescue-giveup").addEventListener("click", doGiveup);
     }
     bindModalKeyHandler(event => {
-      if (!modalOpen || !adSim.hidden) return;
+      if (!modalOpen || !relayOverlay.hidden) return;
       if (["ArrowLeft", "ArrowRight", "KeyA", "KeyD"].includes(event.code)) {
         event.preventDefault();
         focusIdx = 1 - focusIdx;
@@ -1837,8 +1321,8 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
 
     function render() {
       const offlineYield = profile.pendingOfflineYield;
-      const rvRate = profile.rvOffers ? `${Math.round((profile.rvConverts / profile.rvOffers) * 100)}%` : "—";
-      const rvIco = profile.noAdsPass ? SVG.vip : SVG.video;
+      const relayRate = profile.rvOffers ? `${Math.round((profile.rvConverts / profile.rvOffers) * 100)}%` : "—";
+      const relayIcon = SVG.link;
       const curCh = activeChassisDef();
       const trialBanner = trialChassis
         ? `<div class="ext-banner" data-tone="risk"><span>${SVG.bolt} <strong>${t(`已激活「${curCh.name}」下局免费试驾！点击「再次出击」立即体验全套 3D 改装与被动`, `FREE 1-RUN TRIAL ACTIVE: ${curCh.nameEn}! Launch now to drive it.`)}</strong></span></div>`
@@ -1869,11 +1353,11 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
           ${curCh.code} ${t(curCh.name, curCh.nameEn).toUpperCase()} // LIVE 3D SHOWROOM${trialChassis ? " [TRIAL]" : ""}<br>
           <span style="color:${curCh.swatch};">${t(curCh.passive, curCh.passiveEn)}</span>
         </div>
-        <div class="ext-card">
+        <div class="ext-card visor-dialog" role="dialog" aria-modal="true" aria-labelledby="ext-dialog-title">
           <div class="ext-head">
             <div class="ext-head-title">
-              <span class="ext-eyebrow">SELENE-07 // ORBITAL HANGAR &amp; CHASSIS BAY</span>
-              <h2>${t("月面机库 · 结算与 3D 载具改装", "Lunar Hangar · Debrief & 3D Chassis Refit")}</h2>
+              <span class="ext-eyebrow visor-dialog-kicker">SELENE-07 // ORBITAL HANGAR &amp; CHASSIS BAY</span>
+              <h2 id="ext-dialog-title">${t("月面机库 · 载具整备", "Lunar Hangar · Debrief & 3D Chassis Refit")}</h2>
             </div>
             <span class="ext-coins">${SVG.coin} ${profile.coins} ${t("矿币", "CR")}</span>
           </div>
@@ -1883,12 +1367,12 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
                 <span class="ext-grade-stamp">${grade}</span>
                 <div>
                   <strong>${t(`第 ${wave} 波成功撤离 · 战利品 +${pendingClaim}`, `Wave ${wave} Extracted · +${pendingClaim} CR`)}</strong>
-                  <div style="font-size:11px;color:#9eb5be;margin-top:3px;">${t(`最高连击 ×${maxCombo} · 暴击 ${critsThisRun} 次 · 破译空投 ${cratesOpened} 个`, `Max Combo ×${maxCombo} · Crits: ${critsThisRun} · Crates: ${cratesOpened}`)}</div>
+                  <div style="font-size:11px;color:#9eb5be;margin-top:3px;">${t(`连续采样 ${maxCombo} · 锁频 ${critsThisRun} 次 · 空投 ${cratesOpened} 个`, `Assay Chain ${maxCombo} · Locks ${critsThisRun} · Drops ${cratesOpened}`)}</div>
                 </div>
               </div>
               <div class="ext-btn-row">
                 <button type="button" class="ext-btn" id="ext-claim-1x">${SVG.check}<span>${t(`入库 +${pendingClaim}`, `Claim +${pendingClaim}`)}</span></button>
-                <button type="button" class="ext-btn rv" id="ext-claim-2x">${rvIco}<span>${profile.noAdsPass ? "VIP " : ""}${t(`×2 翻倍 +${pendingClaim * 2}`, `2× Claim +${pendingClaim * 2}`)}</span></button>
+                <button type="button" class="ext-btn rv" id="ext-claim-2x">${relayIcon}<span>${t(`超频回收 ×2 · +${pendingClaim * 2}`, `Priority Recovery ×2 · +${pendingClaim * 2}`)}</span></button>
               </div>
             </div>
           ` : forfeited ? `
@@ -1901,14 +1385,14 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
             <div class="ext-banner">
               <span style="display:inline-flex;align-items:center;gap:6px;">${SVG.sun} ${t(`太阳能基站离线产出 +${offlineYield}`, `Offline Solar Yield: +${offlineYield} CR`)}</span>
               <div class="ext-btn-row">
-                <button type="button" class="ext-btn" id="ext-off-1x">${t("领取", "Claim")}</button>
-                <button type="button" class="ext-btn rv" id="ext-off-2x">${rvIco}<span>×2</span></button>
+                <button type="button" class="ext-btn" id="ext-off-1x">${t("标准回收 ×1", "Standard Recovery ×1")}</button>
+                <button type="button" class="ext-btn rv" id="ext-off-2x">${relayIcon}<span>${t("加急回收 ×2", "Priority Recovery ×2")}</span></button>
               </div>
             </div>
           ` : ""}
           <div class="ext-item">
             <div class="ext-item-top">
-              <span class="ext-item-label">${SVG.rocket}<span>${t("3D 载具构型库（左侧展车实时变形 · 附带专属被动 & 竞速通用）", "3D Rover Chassis Bay (Live 3D Morph · Passives · Shared in Racing)")}</span></span>
+              <span class="ext-item-label">${SVG.rocket}<span>${t("载具构型 / 适用搜打撤与竞速", "Rover Chassis / Extraction and Racing")}</span></span>
             </div>
             <div class="ext-chassis-grid">
               ${CHASSIS_CLASSES.map(c => {
@@ -1928,13 +1412,13 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
                     <div class="ext-chassis-btns">
                       ${owned
                         ? `<button type="button" class="ext-btn ${equipped ? "primary" : ""}" data-chassis="${c.id}">
-                            ${equipped ? `${SVG.check} ${t("已出战", "ACTIVE")}` : t("切换变形", "EQUIP 3D")}
+                            ${equipped ? `${SVG.check} ${t("已装配", "ACTIVE")}` : t("装配构型", "EQUIP")}
                           </button>`
                         : `<button type="button" class="ext-btn ${profile.coins >= c.cost ? "primary" : ""}" data-chassis="${c.id}" ${profile.coins < c.cost ? "disabled" : ""}>
                             ${SVG.coin} ${t(`解锁 ${c.cost}`, `UNLOCK ${c.cost}`)}
                           </button>
                           <button type="button" class="ext-btn rv" data-trial-chassis="${c.id}">
-                            ${rvIco} ${isTrial ? t("试驾中", "TRIAL ON") : t("免费试驾1局", "FREE TRIAL")}
+                            ${relayIcon} ${isTrial ? t("试驾中", "TRIAL ON") : t("申请试验架次", "REQUEST TRIAL")}
                           </button>`}
                     </div>
                   </div>
@@ -1953,9 +1437,10 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
                 <div class="ext-item">
                   <div class="ext-item-top">
                     <span class="ext-item-label">${u.icon}<span>${t(u.name, u.nameEn)}</span></span>
-                    <span class="ext-pips">${[1, 2, 3, 4, 5].map(i => `<i class="ext-pip ${i <= lv ? "on" : ""}"></i>`).join("")}</span>
+                    <span class="ext-cost-tag">LV ${lv}/5</span>
                   </div>
-                  <div class="ext-item-desc">${t(u.desc, u.descEn)} · <strong style="color:#e6f6f4;">${val}${u.unit}${nextVal ? ` → ${nextVal}${u.unit}` : " (MAX)"}</strong></div>
+                  <div class="ext-item-desc">${t(u.desc, u.descEn)}</div>
+                  ${specChart({now:val,next:nextVal,limit:Math.max(...u.values),unit:u.unit,digits:u.digits,label:t(u.name,u.nameEn)})}
                   <div class="ext-item-foot">
                     <span class="ext-cost-tag">${max ? "MAXED" : `${SVG.coin} ${cost}`}</span>
                     <button type="button" class="ext-btn" data-upgrade="${u.id}" ${max || profile.coins < cost ? "disabled" : ""}>
@@ -1969,22 +1454,22 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
           <div class="ext-item">
             <div class="ext-item-top">
               <span class="ext-item-label">${SVG.burst}<span>${t("阶段悬赏里程碑（攒币解锁猎隼 / 泰坦）", "Run Bounties (Earn Credits for Falcon & Titan)")}</span></span>
-              <button type="button" class="ext-btn" id="ext-iap-vip" style="padding:4px 9px;font-size:10.5px;${profile.noAdsPass ? "border-color:#ffd275;color:#ffe4a6;" : ""}">
-                ${profile.noAdsPass ? SVG.vip : SVG.gem}<span>${profile.noAdsPass ? t("免广告 VIP", "VIP Active") : t("免广告 ($3.99)", "No-Ads $3.99")}</span>
+              <button type="button" class="ext-btn" id="ext-direct-link" style="padding:4px 9px;font-size:10.5px;${profile.noAdsPass ? "border-color:#ffd275;color:#ffe4a6;" : ""}">
+                ${SVG.link}<span>${profile.noAdsPass ? t("直连已启用", "Direct Link Active") : t("启用本地直连", "Enable Direct Link")}</span>
               </button>
             </div>
             <div class="ext-bounty-list">${bountyRows}</div>
           </div>
           <div class="ext-btn-row" style="justify-content:space-between;align-items:center;">
             <div class="ext-btn-row">
-              <button type="button" class="ext-btn primary" id="ext-next-run">${SVG.rocket}<span>${t("再次出击 [Enter]", "Launch Sector [Enter]")}</span></button>
+              <button type="button" class="ext-btn primary visor-primary" id="ext-next-run">${SVG.rocket}<span>${t("再次出击 [Enter]", "Launch Sector [Enter]")}</span></button>
               <button type="button" class="ext-btn" id="ext-back-menu">${t("返回首页", "Main Menu")}</button>
             </div>
-            <button type="button" class="ext-btn" id="ext-toggle-log">${SVG.chart}<span>${t("埋点流", "Telemetry")} (${analytics.length})</span></button>
+            <button type="button" class="ext-btn" id="ext-toggle-log">${SVG.chart}<span>${t("任务记录", "Mission Log")} (${analytics.length})</span></button>
           </div>
           ${showLog ? `
             <div class="ext-log">
-              <div>Summary: runs=${profile.runs} · bestWave=${profile.bestWave} · chassis=${activeChassisId()} · totalBanked=${profile.totalBanked} · rvOffers=${profile.rvOffers} · rvConverts=${profile.rvConverts} (${rvRate})</div>
+              <div>Summary: runs=${profile.runs} · bestWave=${profile.bestWave} · chassis=${activeChassisId()} · totalBanked=${profile.totalBanked} · relayRequests=${profile.rvOffers} · relayCompleted=${profile.rvConverts} (${relayRate})</div>
               ${analytics.map(e => `<div>[${e.ts}] <strong>${e.event}</strong> ${JSON.stringify({ ...e, ts: undefined, event: undefined })}</div>`).join("")}
             </div>
           ` : ""}
@@ -2000,7 +1485,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         render();
       });
       modalBackdrop.querySelector("#ext-claim-2x")?.addEventListener("click", () => {
-        runSimulatedRV("extraction_2x_claim", () => {
+        requestOrbitalRelay("extraction_2x_claim", () => {
           const total = pendingClaim * 2;
           profile.coins += total;
           profile.totalBanked += total;
@@ -2012,7 +1497,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       });
       modalBackdrop.querySelector("#ext-off-1x")?.addEventListener("click", () => claimSolarYield(1));
       modalBackdrop.querySelector("#ext-off-2x")?.addEventListener("click", () => {
-        if (profile.pendingOfflineYield && adSim.hidden) runSimulatedRV("offline_solar_2x", () => claimSolarYield(2));
+        if (profile.pendingOfflineYield && relayOverlay.hidden) requestOrbitalRelay("offline_solar_2x", () => claimSolarYield(2));
       });
       for (const btn of modalBackdrop.querySelectorAll("[data-upgrade]")) {
         btn.addEventListener("click", () => {
@@ -2055,7 +1540,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
           const id = btn.dataset.trialChassis;
           const c = CHASSIS_CLASSES.find(item => item.id === id);
           if (!c) return;
-          runSimulatedRV(`chassis_trial_${id}`, () => {
+          requestOrbitalRelay(`chassis_trial_${id}`, () => {
             trialChassis = id;
             applyActiveChassis();
             track("chassis_trial_start", { chassis: id });
@@ -2079,10 +1564,10 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
           render();
         });
       }
-      modalBackdrop.querySelector("#ext-iap-vip").addEventListener("click", () => {
+      modalBackdrop.querySelector("#ext-direct-link").addEventListener("click", () => {
         profile.noAdsPass = !profile.noAdsPass;
         saveProfile(profile);
-        track("iap_preview_toggle", { sku: "no_ads_pass_399", active: profile.noAdsPass });
+        track("direct_relay_link", { active: profile.noAdsPass });
         render();
       });
       modalBackdrop.querySelector("#ext-toggle-log").addEventListener("click", () => {
@@ -2094,7 +1579,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     }
 
     bindModalKeyHandler(event => {
-      if (!modalOpen || !adSim.hidden) return;
+      if (!modalOpen || !relayOverlay.hidden) return;
       if (event.code === "Enter" && document.activeElement?.tagName !== "BUTTON") {
         event.preventDefault();
         closeAndLaunch();
@@ -2105,6 +1590,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   }
 
   function start(state) {
+    resetRelay();
     active = true;
     modalOpen = false;
     currentState = state;
@@ -2134,7 +1620,6 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     renderBuildChips();
     shardPool.length = 0;
     flyingShards.count = 0;
-    clearFloatingNumbers();
     for (const r of shockRings) { r.t = 1; r.mesh.visible = false; }
     state.time = runSeconds();
     state.energy = 1;
@@ -2145,6 +1630,8 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     generateSector(sectorSeed);
     group.visible = true;
     hud.hidden = false;
+    popup.dataset.show = "false";
+    exitClock.hidden = true;
     resBox.hidden = true;
     comboBadge.hidden = true;
     modalBackdrop.hidden = true;
@@ -2154,18 +1641,18 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   function stop() {
     clearModalKeyHandler();
     if (active) onSectorTerrain?.(null);
+    optics.reset();
     active = false;
     modalOpen = false;
     garageOpen = false;
     stormVignette.style.opacity = "0";
     currentState = null;
     activeNode = null;
-    clearFloatingNumbers();
     for (const r of shockRings) { r.t = 1; r.mesh.visible = false; }
     group.visible = false;
     hud.hidden = true;
     modalBackdrop.hidden = true;
-    adSim.hidden = true;
+    resetRelay();
   }
 
   function update(state, dt, visualTime, roverPos, hazard) {
@@ -2184,8 +1671,8 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       comboTimer = Math.max(0, comboTimer - dt);
       const maxTime = runPerks.comboKeep ? 16 : 9.5;
       comboBadge.hidden = false;
-      comboText.textContent = `×${combo} (${comboMult().toFixed(2)}×)`;
-      comboFill.style.width = `${Math.round((comboTimer / maxTime) * 100)}%`;
+      comboText.textContent = `×${comboMult().toFixed(2)} / ${String(combo).padStart(2,"0")}`;
+      comboFill.style.setProperty("--sample-margin", `${Math.round((comboTimer / maxTime) * 100)}%`);
       if (comboTimer === 0) {
         combo = 1;
         comboBadge.hidden = true;
@@ -2205,8 +1692,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       state.boostCharge = Math.min(1, state.boostCharge + (runPerks.aeroboost ? 1.0 : 0.38));
       state.boostLocked = false;
       spawnShockwave(roverPos, 0x74ffd8, 3.6);
-      spawnFloatingNumber(roverPos, `AIR JUMP +${bonus}!`, "#74ffd8", true);
-      flash(t(`低重力飞跃！+${bonus} 矿币 · 连击 ×${combo}`, `AIR JUMP! +${bonus} CR · ×${combo}`), "crit");
+      flash(t(`低重力跃迁 / +${bonus} CR`, `LOW-G ARC / +${bonus} CR`), "crit");
       onJuice?.({ crit: true, value: bonus, tier: 2 });
       track("stunt_air_jump", { wave, combo, bonus });
       airTime = 0;
@@ -2223,7 +1709,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         state.time += 12; // Refund patrol strike penalty
         unbankedCoins += 120;
         bumpCombo(1);
-        flash(t("🛡️ 等离子护盾格挡！反赚 +120 矿币", "🛡️ AEGIS BLOCK! +120 CR BOUNTY"), "crit");
+        flash(t("护盾拦截 / +120 CR", "SHIELD INTERCEPT / +120 CR"), "crit");
         onJuice?.({ crit: true, value: 120, tier: 3 });
         track("aegis_block", { wave, remaining: aegisCharges });
       }
@@ -2235,7 +1721,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         const bonus = 35 + runPerks.deepGreed * 45;
         unbankedCoins += bonus;
         state.boostCharge = Math.min(1, state.boostCharge + 0.30);
-        flash(t(`⚡ 极限擦身！+${bonus} 矿币 · 连击 ×${combo}`, `⚡ NEAR MISS! +${bonus} CR · ×${combo}`), "crit");
+        flash(t(`近距规避 / +${bonus} CR`, `CLOSE PASS / +${bonus} CR`), "crit");
         onJuice?.({ crit: false, value: bonus, tier: 2 });
         track("stunt_near_miss", { wave, combo, bonus });
       }
@@ -2262,21 +1748,23 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       state.time = Math.max(0, state.time - dt * (outerDrainScale() - 1));
     }
     state.energy = THREE.MathUtils.clamp(state.time / runSeconds(), 0, 1);
+    const nearRecovery = padArmed && unbankedCoins > 0 && distFromBase <= EXTRACT_RADIUS + 6.0;
+    exitClock.hidden = !nearRecovery;
+    if (nearRecovery) exitReadout.textContent = `${distFromBase.toFixed(1)} m  /  T−${String(Math.max(0, Math.ceil(state.time))).padStart(2,"0")} s`;
 
     const cargoFull = cargoCount >= maxCargo();
     zoneBadge.dataset.tier = String(zoneTier);
     zoneBadge.dataset.full = String(cargoFull);
-    const shieldStr = aegisCharges > 0 ? ` · 🛡️×${aegisCharges}` : "";
+    const shieldStr = aegisCharges > 0 ? ` / SH ${aegisCharges}` : "";
     const biomeStr = t(activeBiome.name, activeBiome.nameEn);
+    const zoneName = [t("近域","INNER"), t("中域","MID"), t("外环","OUTER")][zoneTier - 1];
+    const cargoReadout = `${cargoCount}/${maxCargo()} / ${unbankedCoins} CR${shieldStr}`;
     zoneBadge.textContent = cargoFull
-      ? t(`第${wave}波 ${biomeStr} · 货舱已满 (${cargoCount}/${maxCargo()}) · 返航撤离或深潜！`, `W${wave} ${biomeStr} · FULL (${cargoCount}/${maxCargo()}) · RETURN TO PAD!`)
-      : zoneTier === 3
-        ? t(`⚠ 第${wave}波 ${biomeStr} · 危区 (×${waveMult().toFixed(1)}) · 舱 ${cargoCount}/${maxCargo()} · 携 ${unbankedCoins}${shieldStr}`, `⚠ W${wave} ${biomeStr} · DANGER (${waveMult().toFixed(1)}×) · ${cargoCount}/${maxCargo()} · ${unbankedCoins} CR${shieldStr}`)
-        : zoneTier === 2
-          ? t(`第${wave}波 ${biomeStr} · 中区 (×${waveMult().toFixed(1)}) · 舱 ${cargoCount}/${maxCargo()} · 携 ${unbankedCoins}${shieldStr}`, `W${wave} ${biomeStr} · MID (${waveMult().toFixed(1)}×) · ${cargoCount}/${maxCargo()} · ${unbankedCoins} CR${shieldStr}`)
-          : t(`第${wave}波 ${biomeStr} · 近区 (×${waveMult().toFixed(1)}) · 舱 ${cargoCount}/${maxCargo()} · 携 ${unbankedCoins}${shieldStr}`, `W${wave} ${biomeStr} · INNER (${waveMult().toFixed(1)}×) · ${cargoCount}/${maxCargo()} · ${unbankedCoins} CR${shieldStr}`);
+      ? t(`扇区 ${wave} / 货舱已满 · 返航 / ${cargoReadout}`, `S${wave} / CARGO FULL · RETURN / ${cargoReadout}`)
+      : `S${wave} / ${zoneName} · ${biomeStr} / ×${waveMult().toFixed(1)} / ${cargoReadout}`;
 
     extractRing.visible = unbankedCoins > 0;
+    optics.tick(dt, visualTime, padArmed && extractRing.visible, distFromBase - EXTRACT_RADIUS);
     if (extractRing.visible) {
       extractRing.rotation.z = visualTime * 1.2;
       extractRing.scale.setScalar(1 + 0.05 * Math.sin(visualTime * 6));
@@ -2309,15 +1797,18 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       const stormDrain = aegisCharges > 0 ? 1.1 : 2.4;
       state.time = Math.max(0, state.time - dt * stormDrain);
       if (aegisCharges > 0) state.boostCharge = Math.min(1, state.boostCharge + dt * 0.25);
-      stormVignette.style.opacity = String((0.48 + 0.22 * Math.sin(visualTime * 12)).toFixed(2));
-      stormPill.textContent = t(`⚠ 身处电磁风暴外圈！速回安全区 (${Math.round(stormRadius)}m)`, `⚠ OUTSIDE EMP STORM! RETURN (<${Math.round(stormRadius)}m)`);
+      stormPill.textContent = t(`越过电磁边界 · 请回到 (${Math.round(stormRadius)}m)`, `EMP LIMIT BREACHED · RETURN (<${Math.round(stormRadius)}m)`);
     } else {
-      stormVignette.style.opacity = "0";
       stormPill.textContent = stormGraceTimer > 0
-        ? t(`⚡ 风暴倒计时 ${Math.ceil(stormGraceTimer)}s · 安全半径 ${Math.round(stormRadius)}m`, `⚡ STORM IN ${Math.ceil(stormGraceTimer)}s · SAFE ${Math.round(stormRadius)}m`)
-        : t(`⚡ 电磁风暴收缩中 · 安全半径 ${Math.round(stormRadius)}m`, `⚡ EMP STORM CLOSING · SAFE ${Math.round(stormRadius)}m`);
+        ? t(`风暴前沿 T− ${Math.ceil(stormGraceTimer)}s · 安全半径 ${Math.round(stormRadius)}m`, `FRONT T− ${Math.ceil(stormGraceTimer)}s · SAFE ${Math.round(stormRadius)}m`)
+        : t(`电磁前沿收缩 · 安全半径 ${Math.round(stormRadius)}m`, `EMP FRONT CLOSING · SAFE ${Math.round(stormRadius)}m`);
     }
 
+    // Presentation only: a dark blue rim on outer traverse, warmer edge when the battery is low.
+    const outerPressure = THREE.MathUtils.smoothstep(distFromBase, 15.6, 25);
+    const lowPower = 1 - THREE.MathUtils.smoothstep(state.energy, .08, .27);
+    stormVignette.style.opacity = String(Math.min(.45, .23 * outerPressure + .19 * lowPower + (outsideStorm ? .13 : 0)).toFixed(3));
+    stormVignette.style.setProperty("--ext-power-mix", Math.round(lowPower * 100) + "%");
     // 2. Update 2 Field Emergency Repair Relays (repair to push Storm outward +9m, +14s battery & +1 Shield!)
     for (const rl of fieldRelays) {
       rl.core.rotation.y = 0;
@@ -2338,8 +1829,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
           unbankedCoins += bonus;
           bumpCombo(1);
           spawnShockwave(rl.group.position, 0x74ffd8, 5.8);
-          spawnFloatingNumber(rl.group.position, `STORM +9m · +${bonus}!`, "#74ffd8", true);
-          flash(t(`📡 应急维修塔上线！风暴撑开 +9m · 续航 +14s · 护盾充能 · +${bonus} 币`, `📡 RELAY REPAIRED! STORM +9m · +14s · +${bonus} CR`), "crit");
+          flash(t(`中继恢复 / 安全边界 +9 m / +14 s / +${bonus} CR`, `RELAY ONLINE / +9 m / +14 s / +${bonus} CR`), "crit");
           onJuice?.({ crit: true, value: bonus, tier: 3 });
         }
       }
@@ -2358,8 +1848,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         const bonus = Math.round((55 + runPerks.aeroboost * 45) * waveMult());
         unbankedCoins += bonus;
         spawnShockwave(rm.mesh.position, 0x74ffd8, 4.2);
-        spawnFloatingNumber(rm.mesh.position, `AIR JUMP +${bonus}!`, "#74ffd8", true);
-        flash(t(`🚀 低重力跳台飞跃！氮气瞬满 · +${bonus} 矿币 · ×${combo}`, `🚀 LOW-G RAMP JUMP! FULL BOOST · +${bonus} CR`), "crit");
+        flash(t(`坡道跃迁 / 推进全满 / +${bonus} CR`, `RAMP TRANSIT / BOOST READY / +${bonus} CR`), "crit");
         onJuice?.({ crit: true, value: bonus, tier: 2 });
       }
     }
@@ -2380,7 +1869,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         extMeteorGroup.visible = true;
         extMeteorState = "falling";
         extMeteorTimer = 2.4;
-        flash(t("☄ 微陨石坠落预警！避开红圈后可拾取高值【氦-3 陨石核】", "☄ METEOR INBOUND! DODGE IMPACT FOR HELIUM-3 CORE!"), "normal");
+        flash(t("微陨石入射 / 避开落点，可回收氦-3", "MICROMETEOR INBOUND / CLEAR THE IMPACT POINT"), "normal");
       }
     } else if (extMeteorState === "falling") {
       extMeteorTimer = Math.max(0, extMeteorTimer - dt);
@@ -2417,8 +1906,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         state.boostCharge = 1;
         state.boostLocked = false;
         spawnShockwave(extMeteorPos, 0x74ffd8, 4.5);
-        spawnFloatingNumber(extMeteorPos, `HELIUM-3 +${bonus}!`, "#ffd788", true);
-        flash(t(`★ 氦-3 陨石核采集！+10秒续航 · 氮气瞬满 · +${bonus} 矿币`, `★ HELIUM-3 CORE! +10s · FULL BOOST · +${bonus} CR`), "crit");
+        flash(t(`氦-3 核入舱 / +10 s / +${bonus} CR`, `HELIUM-3 RECOVERED / +10 s / +${bonus} CR`), "crit");
         onJuice?.({ crit: true, value: bonus, tier: 3 });
       } else if (extMeteorTimer === 0) {
         extHe3Group.visible = false;
@@ -2458,8 +1946,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         state.time = Math.min(runSeconds(), state.time + 6);
         spawnShards(gate.group.position, 0x74ffd8, 12);
         spawnShockwave(gate.group.position, 0x74ffd8, 4.4);
-        spawnFloatingNumber(gate.group.position, `FEVER GATE +${bonus}!`, "#74ffd8", true);
-        flash(t(`狂热加速门！+6秒 · +${bonus} 矿币 · ×${combo}`, `FEVER GATE! +6s · +${bonus} CR · ×${combo}`), "crit");
+        flash(t(`推进校核通过 / +6 s / +${bonus} CR`, `BOOST GATE VERIFIED / +6 s / +${bonus} CR`), "crit");
         onJuice?.({ crit: true, value: bonus, tier: 2 });
         track("fever_gate_pass", { wave, combo, bonus });
       }
@@ -2495,16 +1982,16 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       resBox.hidden = false;
       resBox.dataset.inSweet = String(inSweetNow);
       resName.textContent = activeNode.jackpot
-        ? t(`★ 高压富矿 · ${activeNode.name}`, `★ JACKPOT · ${activeNode.nameEn}`)
+        ? t(`高密度 · ${activeNode.name}`, `DENSE · ${activeNode.nameEn}`)
         : t(activeNode.name, activeNode.nameEn);
-      resVal.textContent = `+${activeNode.value} (×2)`;
+      resVal.textContent = `${(18.4 + pos * 8.4).toFixed(2)} kHz`;
       resSweet.style.left = `${((0.5 - hw) * 100).toFixed(1)}%`;
       resSweet.style.width = `${(hw * 2 * 100).toFixed(1)}%`;
-      resNeedle.style.left = `calc(${(pos * 100).toFixed(1)}% - 2.5px)`;
+      resNeedle.style.left = `${(pos * 100).toFixed(1)}%`;
       resFill.style.width = `${(activeNode.progress * 100).toFixed(0)}%`;
       critBtn.textContent = inSweetNow
-        ? t("★ 就是现在！按 E 暴击 ×2 ★", "★ NOW! PRESS E · CRIT ×2 ★")
-        : t("光标进入金区时按 E 暴击 ×2", "Press E in Gold Zone · CRIT ×2");
+        ? t("已锁频 · [E] 过采 ×2", "LOCKED · [E] CAPTURE ×2")
+        : t("扫频中 · 进入琥珀刻度后按 E", "SWEEP · PRESS E AT AMBER WINDOW");
       if (activeNode.progress >= 1) {
         completeHarvest(activeNode, false);
       }
@@ -2525,7 +2012,8 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       const sy = Math.max(height(sx,sz)+0.02, ballisticHeight(s.y,s.vy,s.t));
       shardPose.position.set(sx, sy, sz);
       shardPose.rotation.set(s.t * 9, s.t * 7, 0);
-      shardPose.scale.setScalar(1 - p * 0.55);
+      if (s.splinter) shardPose.scale.set(0.28, 0.74, 0.38).multiplyScalar(1 - p * p);
+      else shardPose.scale.setScalar(1 - p * 0.55);
       shardPose.updateMatrix();
       flyingShards.setMatrixAt(alive, shardPose.matrix);
       flyingShards.setColorAt(alive, shardColor.setHex(s.colorHex));
@@ -2549,12 +2037,6 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       }
     }
 
-    if (floatingNums.length) {
-      const f = floatingNums[0];
-      f.t += dt;
-      if (f.t >= f.dur) clearFloatingNumbers();
-    }
-
     // Check timer/battery expiration -> Emergency Rescue RV or Garage
     if (state.time <= 0) {
       if (unbankedCoins > 0 && !revivedThisRun) {
@@ -2569,7 +2051,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     if (cargoFull || (unbankedCoins > 0 && state.time < 22)) {
       return {
         id: "extract-pad", x: 0, z: 0,
-        name: t("撤离 / 加注深潜", "Extract / Push Deeper"),
+        name: t("撤离 / 继续深潜", "Extract / Push Deeper"),
         height: 1.4, distance: distFromBase, ready: true,
       };
     }
@@ -2577,14 +2059,14 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     if (openCrate) {
       return {
         id: `ext-crate-${openCrate.index}`, x: openCrate.x, z: openCrate.z,
-        name: t("📦 轨道空投（免费三选一）", "📦 Orbital Drop (Free Draft)"),
+        name: t("轨道空投 · 子系统载荷", "Orbital Drop / Module Payload"),
         height: 1.5, distance: Math.hypot(state.x - openCrate.x, state.z - openCrate.z), ready: true,
       };
     }
     return nearest ? {
       id: `ext-node-${nearest.index}`, x: nearest.x, z: nearest.z,
       name: nearest.jackpot
-        ? t(`★ 高压富矿 (+${nearest.value})`, `★ Jackpot Vein (+${nearest.value})`)
+        ? t(`高密度矿脉 · +${nearest.value} CR`, `Dense Vein · +${nearest.value} CR`)
         : t(`${nearest.name} (+${nearest.value})`, `${nearest.nameEn} (+${nearest.value})`),
       height: 1.4, distance: nearestDist, ready: true,
     } : null;
