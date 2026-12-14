@@ -1,6 +1,16 @@
 // Roomba Raid v0.5.5 — 3 Procedural Maps, 3x9 5-Level Style Talent Trees,
 // 8 Free-Mix Anthropomorphic Accessories, 11 Silhouette Skins & 6-Enemy Codex!
 
+// Pair bonuses are a first-night layer, not replacements for late evolutions.
+export const NIGHT_ROUTES = [
+  { id: "brush", name: "磁吸边刷", lead: "spatula", mate: "magnet",
+    hint: "配强吸口 · 绕沙发聚怪", effect: "沙发旁聚怪更快，近处掉落自动吸入" },
+  { id: "circuit", name: "分身回路", lead: "battery", mate: "tesla",
+    hint: "配插线板 · 分身扫灰回电", effect: "分身加宽清扫，扫过新地面给过载充能" },
+  { id: "quiet", name: "静音雷达", lead: "turbo", mate: "laser",
+    hint: "配激光塔 · 贴掩体躲猫掌", effect: "贴掩体减慢猫掌，掏缝提速 35%" },
+];
+
 export const MAPS = [
   {
     id: "living",

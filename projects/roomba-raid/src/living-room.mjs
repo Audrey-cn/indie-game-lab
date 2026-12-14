@@ -432,7 +432,7 @@ function searchGauge(g, distance, spot, tint) {
   ring(g, SEARCH_RADIUS, "#321a2bad", 5);
   ring(g, SEARCH_RADIUS, active ? tint : tint + "98", active ? 3 : 2);
   if (spot.progress > 0) ring(g, SEARCH_RADIUS, active ? "#fffcea" : "#b7a0a7", 5, spot.progress);
-  const label = active ? `${((1 - spot.progress) * spot.openTime).toFixed(1)}s` : "靠近搜索";
+  const label = active ? `${((1 - spot.progress) * (spot.duration || spot.openTime)).toFixed(1)}s` : "靠近搜索";
   box(g, -35, -86, 70, 20, 9, "#241c32ee", tint, 1.5);
   g.font = "900 12px sans-serif";
   g.textAlign = "center"; g.textBaseline = "middle";

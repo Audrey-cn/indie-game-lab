@@ -358,6 +358,17 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
 
   // 16b. Summoned Mini Helper Clones!
   for (const cl of state.clones) {
+    if (cl.trail && !reducedMotion) {
+      ctx.save();
+      ctx.fillStyle = "#f6da88";
+      for (const dot of cl.trail) {
+        ctx.globalAlpha = Math.max(0, .8 - (state.time - dot.time));
+        ctx.beginPath();
+        ctx.arc(dot.x, dot.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     drawHelperClone(ctx, cl, time);
   }
 
@@ -1162,7 +1173,7 @@ function drawNativeSpot(ctx, spot, time) {
     ctx.beginPath();
     ctx.arc(0, 0, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * spot.progress);
     ctx.stroke();
-    const rem = Math.max(0, (1 - spot.progress) * (spot.openTime || 1.2)).toFixed(1);
+    const rem = Math.max(0, (1 - spot.progress) * (spot.duration || spot.openTime || 1.2)).toFixed(1);
     ctx.fillStyle = "#ffffff";
     ctx.font = "900 12px sans-serif";
     ctx.fillText(`${rem}s`, 0, -42);
@@ -1227,7 +1238,7 @@ function drawMysteryCrate(ctx, crate, time) {
     ctx.beginPath();
     ctx.arc(0, 0, 40, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * crate.progress);
     ctx.stroke();
-    const rem = Math.max(0, (1 - crate.progress) * (crate.openTime || 2.2)).toFixed(1);
+    const rem = Math.max(0, (1 - crate.progress) * (crate.duration || crate.openTime || 2.2)).toFixed(1);
     ctx.fillStyle = "#ffffff";
     ctx.font = "900 13px sans-serif";
     ctx.textAlign = "center";
@@ -1269,8 +1280,8 @@ function drawChargingDock(ctx, dock, time, living) {
   }
 
   const label = dock.progress > 0
-    ? `⚡ 死守撤离 ${(Math.max(0, 3 - dock.progress * 3)).toFixed(1)}s`
-    : "⚡ 充电桩撤离 (站3秒)";
+    ? `⚡ 死守撤离 ${(Math.max(0, (dock.duration || 3) * (1 - dock.progress))).toFixed(1)}s`
+    : `⚡ 充电桩撤离 (站${(dock.duration || 3).toFixed(1)}秒)`;
   ctx.font = '900 13px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
   const tw = ctx.measureText(label).width + 20;
   ctx.fillStyle = "rgba(8, 24, 20, 0.92)";
@@ -1420,7 +1431,7 @@ function drawCatPaw(ctx, paw, reducedMotion) {
       ctx.stroke();
     }
     // A shape plus copy, not red-versus-gold alone.
-    const digits = locked ? (Math.ceil(paw.timer * 10) / 10).toFixed(1) + " s" : "猫掌追踪";
+    const digits = locked ? (Math.ceil(paw.timer * 10) / 10).toFixed(1) + " s" : paw.quiet ? "静音 · 追踪减慢" : "猫掌追踪";
     ctx.fillStyle = "#171825e8";
     ctx.fillRect(-42,-16,84,30);
     ctx.fillStyle = hue;
@@ -1510,14 +1521,14 @@ function drawWeaponVfx(ctx, state, time) {
     const isFlame = !!evos.flame_tornado;
     const isGold = !!evos.golden_vortex;
     const count = 1 + player.weapons.spatula + (isFlame ? 2 : 0);
-    const rad = (68 + player.weapons.spatula * 7) * (isFlame ? 1.18 : 1);
+    const rad = (68 + player.weapons.spatula * 7) * state.rangeMult * (isFlame ? 1.18 : 1);
     const rotSpd = isFlame ? 6.8 : 4.8;
     // Additive crescent motion trail ring
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
     for (let i = 0; i < count; i++) {
       const a = time * rotSpd + (i / count) * Math.PI * 2;
-      ctx.strokeStyle = isFlame ? "rgba(255, 110, 35, 0.65)" : isGold ? "rgba(255, 213, 74, 0.55)" : "rgba(56, 243, 255, 0.4)";
+      ctx.strokeStyle = isFlame ? "rgba(255, 110, 35, 0.65)" : isGold || player.routes.brush ? "rgba(255, 213, 74, 0.55)" : "rgba(56, 243, 255, 0.4)";
       ctx.lineWidth = isFlame ? 14 : 9;
       ctx.lineCap = "round";
       ctx.beginPath();

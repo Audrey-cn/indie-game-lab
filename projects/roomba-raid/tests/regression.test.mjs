@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
-import { runInNewContext } from "node:vm";
-import { build } from "esbuild";
+import { enterGame } from "./run-fixture.mjs";
 import { MAPS, SKINS } from "../src/config.mjs";
 import { createRng, hashSeed } from "../src/platform.mjs";
 import { generateRoomLayout, clampToRoom } from "../src/room-layout.mjs";
@@ -51,66 +48,14 @@ for (const { id } of MAPS) {
   }
 }
 
-// Bundle the real entry point with test-only accessors; no production hooks,
-// external assets, wall-clock timers or browser needed.
-const src = new URL("../src/", import.meta.url);
-const { outputFiles } = await build({
-  stdin: {
-    contents: (await readFile(new URL("main.mjs", src), "utf8")) +
-      "\nglobalThis.game = { get run() { return state; }, save, finishRun };",
-    resolveDir: fileURLToPath(src),
-  },
-  loader: { ".webp": "empty" },
-  bundle: true, write: false, format: "iife",
-});
-
 function start(initial = {}, failWrite = false) {
-  const elements = new Map();
-  const handlers = {};
-  const noop = () => {};
-  const context = {
-    save: noop, restore: noop, setTransform: noop, arc: noop, beginPath: noop,
-    fillRect: noop, fill: noop, createRadialGradient: () => ({ addColorStop: noop }),
-  };
-  function element() {
-    const classes = new Set();
-    return {
-      children: [], style: {}, hidden: true, classList: {
-        add: (v) => classes.add(v), remove: (v) => classes.delete(v),
-        contains: (v) => classes.has(v), toggle: noop,
-      },
-      set innerHTML(value) { this.children = []; },
-      appendChild(child) { this.children.push(child); },
-      getBoundingClientRect: () => ({ left: 5, top: 10, width: 240, height: 240 }),
-      getContext: () => context,
-      addEventListener: (name, fn) => { handlers[name] = fn; },
-    };
-  }
-  function get(id) {
-    if (!elements.has(id)) elements.set(id, element());
-    return elements.get(id);
-  }
-  let disk = JSON.stringify(initial);
-  const sandbox = {
-    structuredClone, URLSearchParams, Image: class {},
-    setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop,
-    window: { location: { search: "?seed=1" }, addEventListener: element().addEventListener },
-    document: { getElementById: get, createElement: element, querySelector: get, querySelectorAll: () => [] },
-    localStorage: {
-      getItem: () => disk, setItem(key, value) {
-        if (failWrite) throw new Error("quota");
-        disk = value;
-      },
-    },
-  };
-  runInNewContext(outputFiles[0].text, sandbox);
-  get("btn-play").onclick();
-  const { game } = sandbox;
+  const fixture = enterGame(initial, failWrite);
+  const {game} = fixture;
   Object.assign(game.run, {
     kills: 4, coresEarned: 1, bagLoot: [{ lootId: "catcan", value: 100 }],
     cleanTracker: { percent: 80 }, looseCoins: 20,
   });
-  return { game, get, handlers, saved: () => JSON.parse(disk) };
+  return fixture;
 }
 
 test("defeat is preview only; revive, extract and repeat callback credit once", () => {

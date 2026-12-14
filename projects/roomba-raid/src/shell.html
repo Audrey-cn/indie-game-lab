@@ -734,7 +734,7 @@
     .hud-dock output.is-open { color:#d7edc5; }
     .hud-dock output.is-docking { color:#ffd18d; }
     .hud-sub {
-      display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.85fr) auto;
+      display:grid; grid-template-columns:minmax(0,.86fr) minmax(0,1.4fr) auto;
       gap:7px; align-items:start; margin-top:2px;
       font:520 10px/1.38 var(--book-mono); color:#e3d8d5;
     }
@@ -746,6 +746,21 @@
     }
     .hud-sub .timer-pill { color:#e2ceb5; }
     .hud-sub .val-pill { color:#e6d9c7;white-space:normal;overflow-wrap:anywhere; }
+    #draft-title { margin:6px 0; font:700 clamp(16px,5vw,20px)/1.32 var(--book-serif); }
+    #screen-levelup .vcard-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+    #screen-levelup .vcard { border:1px solid #8e879b; background:#272a46; border-radius:10px; box-shadow:0 4px #171527; }
+    #screen-levelup .vcard-head { background:#ded0ac; color:#302939; border:0; }
+    #screen-levelup .vcard-kw { color:#b1dcde; }
+    #screen-levelup .game-modal { border:1px solid #8a7e85; background:#1c2033; border-radius:15px; }
+    #screen-levelup #btn-take-all { background:#333145; color:#f0dcb9; border:1px solid #82747c; box-shadow:none; }
+    @media (max-height:500px) {
+      #screen-levelup .modal-body { padding:9px; }
+      #screen-levelup .vcard-grid { margin:8px 0; }
+      #screen-levelup .vcard-orb { width:38px; height:38px; font-size:20px; margin:4px 0; }
+    }
+    #screen-levelup .vcard-evo-hint { font-size:11px; line-height:1.4; font-weight:600; color:#efdebe; }
+    #screen-levelup :is(.linked,.r-evo) { border-color:#ffdc8d; background:#433245; }
+    #screen-levelup :is(.linked,.r-evo) .vcard-head { background:#ffdc8d; }
     #hud-combo:empty { display:none; }
     #hud-combo { color:#efd4a5; }
     #hud-safe { color:#cfbfd7; }
@@ -836,13 +851,13 @@
           <div class="hp-bar"><div class="hp-fill" id="hud-hp"></div></div>
         </div>
         <div class="hud-dock"><span class="hud-k">撤离</span><output id="hud-dock">待开启</output></div>
-        <div class="hud-safe-reading"><span class="hud-k">已保底</span><output id="hud-safe-value">¥0</output></div>
+        <div class="hud-safe-reading"><span class="hud-k">失败保底</span><output id="hud-safe-value">¥0</output></div>
       </div>
       <div class="xp-track"><div class="xp-fill" id="hud-xp"></div></div>
       <div class="hud-sub">
         <div class="hud-brief"><span class="clean-pill" id="hud-clean">清扫 0%</span><span id="hud-wave">第1波 · LV1</span></div>
         <div class="hud-side">
-          <span class="timer-pill" id="hud-timer">潮 26s</span><span class="val-pill" id="hud-val">随身 ¥0</span>
+          <span class="timer-pill" id="hud-timer">潮 26s</span><span class="val-pill" id="hud-val">开桩可得 ¥0</span>
           <span class="safe-pill" id="hud-safe">尘盒 0/1</span><span id="hud-combo"></span>
         </div>
         <div class="hud-buttons">
@@ -978,8 +993,8 @@
     <div class="overlay" id="screen-levelup" hidden>
       <div class="game-modal">
         <div class="modal-body">
-          <div style="font-size:11px;font-weight:900;color:var(--cyan);letter-spacing:0.12em">LEVEL UP · 选择战术卡牌</div>
-          <h2 style="font-size:21px;font-weight:900;margin:3px 0 2px">挑一张外挂焊上机身！</h2>
+          <div style="font-size:11px;font-weight:900;color:var(--cyan);letter-spacing:0.12em">夜班手帐 · 任选一件</div>
+          <h2 id="draft-title">今晚，想怎么扫？</h2>
           <div class="vcard-grid" id="choice-list"></div>
           <button class="gbtn gbtn-gold" id="btn-take-all">▶ 我全都要</button>
         </div>

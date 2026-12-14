@@ -11,6 +11,7 @@ import {
   ENEMY_CODEX,
   LOOT_ITEMS,
   MAPS,
+  NIGHT_ROUTES,
   MAP_WAVE_SCRIPTS,
   MUSEUM_SETS,
   PASSIVES,
@@ -21,6 +22,10 @@ import {
   WEAPONS,
   WEAPON_EVOLUTIONS,
 } from "./config.mjs";
+import {
+  advanceRush, departureQuote, draftCards, hasPart, kingSpawn, KING_RADIUS,
+  linked, nearRect, refreshRoutes, routeFor, sheltered,
+} from "./night-routes.mjs";
 import { LOOT_ART, MAP_BACKDROPS } from "./art-assets.mjs";
 import { sfx } from "./audio.mjs";
 import {
@@ -662,12 +667,23 @@ function startRun() {
     hordeTimer: 26,
     breatherTimer: 0,
     highRisk,
+    draftCount: 0,
+    firstRoute: null,
+    bossWave: 0,
     dmgMult: 1 + tLv("th_dmg") * 0.1,
     rangeMult: 1 + tLv("th_range") * 0.08,
     lootMult: mapDef.lootMult * skin.bonus.loot * museumBonus.lootMult * (highRisk ? 1.8 : 1) * (1 + tLv("gr_val") * 0.1),
     fireRateMult: museumBonus.fireRate * (1 + tLv("th_haste") * 0.07),
     critBonus: tLv("th_crit") * 0.07,
-    chargeMult: (1 + tLv("th_od") * 0.18 + tLv("cl_charge") * 0.25) * (skin.id === "hidden_duck" ? 1.3 : 1),
+    repair: tLv("th_vamp") * 4,
+    streakLevel: tLv("gr_streak"),
+    bossDamage: 1 + tLv("th_boss") * .15,
+    coinMult: 1 + tLv("gr_coin") * .18,
+    xpMult: 1 + tLv("cl_xp") * .1,
+    vaultMult: 1 + tLv("gr_key") * .2,
+    searchRate: 1 + tLv("gr_search") * .12,
+    sweepMult: 1 + tLv("cl_charge") * .25,
+    chargeMult: (1 + tLv("th_od") * 0.18) * (skin.id === "hidden_duck" ? 1.3 : 1),
     kills: 0,
     combo: 0,
     comboTimer: 0,
@@ -714,6 +730,7 @@ function startRun() {
       weapons: { swatter: 1, laser: Math.min(5, tLv("th_start")), spatula: 0, hairdryer: 0, tesla: 0 },
       passives: { magnet: 0, turbo: 0, battery: 0 },
       evolutions: {},
+      routes: {},
       cooldowns: { swatter: 0.15, laser: 0.3, hairdryer: 0.5, tesla: 0.6, brushSpark: 0.65 },
     },
     cam: { x: layout.startPos.x, y: layout.startPos.y },
@@ -740,7 +757,7 @@ function startRun() {
     vfx: [],
     particles: [],
     texts: [],
-    dock: { active: false, x: layout.dockPos.x, y: layout.dockPos.y, radius: 72, progress: 0, tickAcc: 0 },
+    dock: { active: false, duration: 3 / (1 + tLv("gr_dock") * .1), x: layout.dockPos.x, y: layout.dockPos.y, radius: 72, progress: 0, tickAcc: 0 },
     spawnAcc: 0.4,
     pawAcc: mapDef.id === "cat_palace" ? 10 : 15,
     keys: new Set(),
@@ -855,11 +872,11 @@ function spawnText(x, y, text, color = "#ffffff", size = 17) {
   state.texts.push({ x, y, text, color, size, vy: -64, life: 0.72, maxLife: 0.72 });
 }
 
-function grantLootReward(x, y, minVal, sourceLabel = "✨ 拆箱出大金 ✨") {
+function grantLootReward(x, y, minVal, sourceLabel = "✨ 拆箱出大金 ✨", vault = false) {
   const item = pickWeightedLoot(state.rng, minVal);
   const cleanBonus = state.milestones.m70 ? 1.3 : 1;
   const waveScale = 1 + (state.wave - 1) * 0.45;
-  const val = Math.round(item.value * waveScale * cleanBonus * state.lootMult);
+  const val = Math.round(item.value * waveScale * cleanBonus * state.lootMult * (vault ? state.vaultMult : 1));
   const drop = { x, y, lootId: item.id, name: item.name, short: item.short, value: val, rarity: item.rarity, isGhost: false };
   state.bagLoot.push(drop);
   state.shake = 0.7;
@@ -942,6 +959,13 @@ function openPause() {
       wpBox.appendChild(pill);
     }
   }
+  for (const route of NIGHT_ROUTES) {
+    if (!state.player.routes[route.id]) continue;
+    const note = document.createElement("span");
+    note.style.cssText = "font-size:12px;color:var(--book-paper);line-height:1.5";
+    note.textContent = route.name + " · " + route.effect;
+    wpBox.appendChild(note);
+  }
   screenPause.hidden = false;
 }
 
@@ -965,7 +989,7 @@ function triggerOverdrive() {
   sfx.playOverdriveBlast();
   vibrate(45);
 
-  const blastR = p.skin === "classic" ? 340 : 285;
+  const blastR = (p.skin === "classic" ? 340 : 285) * state.rangeMult;
   spawnRing(p.x, p.y, 20, blastR, "#38f3ff", 12, 0.4);
   if (p.skin === "gold" || p.skin === "hidden_diamond") {
     for (let k = 0; k < 10; k++) {
@@ -1000,6 +1024,17 @@ function triggerOverdrive() {
 }
 
 function spawnEnemy(forcedType = null, forcedPos = null, forceElite = false) {
+  // Both the scripted horde and the 70% milestone pass through this gate.
+  // A live king carried across a wave also occupies that wave's slot.
+  if (forcedType === "mop") {
+    if (state.bossWave === state.wave) return;
+    if (state.enemies.some(e => e.type === "mop")) {
+      state.bossWave = state.wave;
+      return;
+    }
+    forcedPos = kingSpawn(state.layout, state.player, forcedPos, Math.max(vw, vh) * .52 + 30);
+    if (!forcedPos) return;
+  }
   const p = state.player;
   let x = 0;
   let y = 0;
@@ -1027,6 +1062,7 @@ function spawnEnemy(forcedType = null, forcedPos = null, forceElite = false) {
     type = waveSpec.pool[Math.floor(Math.random() * waveSpec.pool.length)];
   }
 
+  if (type === "mop") state.bossWave = state.wave;
   const isElite = type !== "mop" && (forceElite || (state.wave >= 2 && Math.random() < 0.14));
   const mapHpMult = state.mapDef?.hpMult || 1;
   const hpScale = waveSpec.hp * mapHpMult * (state.highRisk ? 1.3 : 1);
@@ -1038,7 +1074,7 @@ function spawnEnemy(forcedType = null, forcedPos = null, forceElite = false) {
     lego: { r: 20, hp: 82 * hpScale, speed: 62 * spdScale, dmg: Math.round(16 * dmgScale), xp: 9 },
     pooper: { r: 18, hp: 38 * hpScale, speed: 122 * spdScale, dmg: Math.round(6 * dmgScale), xp: 8 },
     slime: { r: 19, hp: 50 * hpScale, speed: 82 * spdScale, dmg: Math.round(9 * dmgScale), xp: 8 },
-    mop: { r: 36, hp: 460 * hpScale, speed: 95 * spdScale, dmg: Math.round(20 * dmgScale), xp: 34 },
+    mop: { r: KING_RADIUS, hp: 460 * hpScale, speed: 95 * spdScale, dmg: Math.round(20 * dmgScale), xp: 34 },
   };
   const sp = specs[type];
   const r = isElite ? Math.round(sp.r * 1.42) : sp.r;
@@ -1071,6 +1107,12 @@ function spawnEnemy(forcedType = null, forcedPos = null, forceElite = false) {
   });
 }
 
+function rushHint() {
+  if (state.mapDef.id === "kitchen") return "引拖把王滑过水渍、撞向厨岛！";
+  if (state.mapDef.id === "living" && state.layout.obstacles.some(o => o.kind === "sofa")) return "把拖把王引到沙发边，等它冲撞！";
+  return "引拖把王撞家具，趁眩晕归桩！";
+}
+
 function triggerHordeSwarm() {
   state.wave += 1;
   state.wavePhase = "combat";
@@ -1087,6 +1129,7 @@ function triggerHordeSwarm() {
   }
   if (waveSpec.boss) {
     spawnEnemy("mop");
+    if (state.enemies.some(e => e.type === "mop")) showToast(`第 ${state.wave} 波 · ${rushHint()}`, "pink");
   }
 }
 
@@ -1115,7 +1158,7 @@ function detonateBarrel(b) {
 }
 
 function damageEnemy(e, dmg, kbX = 0, kbY = 0, isCrit = false, staggerDur = 0) {
-  const bonusDmg = e.stun > 0 ? dmg * 1.5 : dmg;
+  const bonusDmg = dmg * state.dmgMult * (e.type === "mop" ? state.bossDamage : 1) * (e.stun > 0 ? 1.5 : 1);
   e.hp -= bonusDmg;
   e.flash = 0.09;
   e.squash = isCrit ? 0.38 : 0.22;
@@ -1141,6 +1184,13 @@ function damageEnemy(e, dmg, kbX = 0, kbY = 0, isCrit = false, staggerDur = 0) {
 
   if (e.hp <= 0) {
     state.kills++;
+    if (state.kills % 20 === 0 && state.player.hp > 0) {
+      const healed = Math.min(state.player.maxHp - state.player.hp, state.repair);
+      if (healed > 0) {
+        state.player.hp += healed;
+        spawnText(state.player.x, state.player.y - 36, `修复 +${healed}`, "#adf6ba", 15);
+      }
+    }
     state.combo++;
     state.comboTimer = 2.6;
     if (state.combo >= 18 && state.fever <= 0) {
@@ -1168,7 +1218,8 @@ function damageEnemy(e, dmg, kbX = 0, kbY = 0, isCrit = false, staggerDur = 0) {
     spawnRing(e.x, e.y, 8, e.r * 2.4, e.elite ? "#e879f9" : isCrit ? "#ffd54a" : "#38f3ff", e.elite ? 6 : 4, 0.24);
     spawnParticles(e.x, e.y, e.elite ? "#ffd54a" : isCrit ? "#ffd54a" : "#38f3ff", e.type === "mop" ? 28 : e.elite ? 20 : 10, 200, true);
 
-    state.gems.push({ x: e.x, y: e.y, kind: "xp", val: e.xp, forcePull: false });
+    const forcePull = !!state.player.routes.brush && Math.hypot(e.x - state.player.x, e.y - state.player.y) <= 210 * state.rangeMult;
+    state.gems.push({ x: e.x, y: e.y, kind: "xp", val: e.xp, forcePull });
     if (e.elite) {
       // High-value Aura Elite Reward: Coin Shower + 45% Full-Map XP Magnet or Gold Crate!
       for (let k = 0; k < 5; k++) {
@@ -1176,8 +1227,8 @@ function damageEnemy(e, dmg, kbX = 0, kbY = 0, isCrit = false, staggerDur = 0) {
           x: e.x + (Math.random() - 0.5) * 46,
           y: e.y + (Math.random() - 0.5) * 46,
           kind: "coin",
-          val: Math.round((780 + state.wave * 240) * state.lootMult),
-          forcePull: false,
+          val: Math.round((780 + state.wave * 240) * state.lootMult * state.coinMult),
+          forcePull,
         });
       }
       if (Math.random() < 0.45) {
@@ -1192,8 +1243,8 @@ function damageEnemy(e, dmg, kbX = 0, kbY = 0, isCrit = false, staggerDur = 0) {
         x: e.x + (Math.random() - 0.5) * 22,
         y: e.y + (Math.random() - 0.5) * 22,
         kind: "coin",
-        val: Math.round((320 + state.wave * 180) * state.lootMult),
-        forcePull: false,
+        val: Math.round((320 + state.wave * 180) * state.lootMult * state.coinMult),
+        forcePull,
       });
     }
     if (e.type === "mop") {
@@ -1246,7 +1297,7 @@ function updateWeapons(dt) {
       const lv = p.weapons.swatter;
       p.cooldowns.swatter = Math.max(0.3, (0.84 - lv * 0.1) * cdMult);
       const giantMult = p.giant > 0 ? 1.65 : 1;
-      const range = (106 + lv * 18) * (p.giant > 0 ? 1.45 : 1);
+      const range = (106 + lv * 18) * state.rangeMult * (p.giant > 0 ? 1.45 : 1);
       const dmg = (26 + lv * 14) * giantMult;
       let hitAny = false;
       for (let i = state.enemies.length - 1; i >= 0; i--) {
@@ -1293,11 +1344,11 @@ function updateWeapons(dt) {
       const prismCols = ["#38f3ff", "#ff4d94", "#ffd54a", "#c084fc"];
       for (let s = 0; s < shots; s++) {
         const target = sorted[s];
-        if (!target || Math.hypot(target.x - p.x, target.y - p.y) > 440) continue;
+        if (!target || Math.hypot(target.x - p.x, target.y - p.y) > 440 * state.rangeMult) continue;
         const col = isPrism ? prismCols[s % prismCols.length] : "#ff2e6d";
         // Piercing LiDAR Beam: extends 440px along ray & pierces all enemies in line!
         const ang = Math.atan2(target.y - p.y, target.x - p.x);
-        const beamLen = isPrism ? 480 : 380;
+        const beamLen = (isPrism ? 480 : 380) * state.rangeMult;
         const bx2 = p.x + Math.cos(ang) * beamLen;
         const by2 = p.y + Math.sin(ang) * beamLen;
         state.vfx.push({ type: isPrism ? "prism_beam" : "laser", color: col, x1: p.x, y1: p.y, x2: bx2, y2: by2, life: 0.22, maxLife: 0.22 });
@@ -1323,7 +1374,7 @@ function updateWeapons(dt) {
           let prevY = target.y;
           const used = new Set([target]);
           for (let b = 0; b < bounces; b++) {
-            const next = state.enemies.find((e) => !used.has(e) && Math.hypot(e.x - prevX, e.y - prevY) < 250);
+            const next = state.enemies.find((e) => !used.has(e) && Math.hypot(e.x - prevX, e.y - prevY) < 250 * state.rangeMult);
             if (!next) break;
             used.add(next);
             state.vfx.push({ type: isPrism ? "prism_beam" : "laser", color: isPrism ? prismCols[(s + b + 1) % prismCols.length] : "#ff7eb6", x1: prevX, y1: prevY, x2: next.x, y2: next.y, life: 0.22, maxLife: 0.22 });
@@ -1343,20 +1394,24 @@ function updateWeapons(dt) {
     const isFlame = !!(p.evolutions && p.evolutions.flame_tornado);
     const isGold = !!(p.evolutions && p.evolutions.golden_vortex);
     const count = 1 + lv + (isFlame ? 2 : 0);
-    const rad = (68 + lv * 7) * (isFlame ? 1.18 : 1);
+    const rad = (68 + lv * 7) * state.rangeMult * (isFlame ? 1.18 : 1);
     const rotSpd = isFlame ? 6.8 : 4.8;
     const dmg = (28 + lv * 12) * (isFlame ? 1.65 : 1.15);
 
     // Golden Gravity Vortex Evolution: Pulls nearby enemies inward toward the spinning blades!
-    if (isGold) {
+    if (isGold || p.routes.brush) {
+      const besideSofa = state.layout.obstacles.some(o => o.kind === "sofa" && nearRect(p, o, 160));
+      const reach = (isGold ? 235 : besideSofa ? 210 : 175) * state.rangeMult;
+      const pull = isGold ? 85 : besideSofa ? 62 : 39;
       for (const e of state.enemies) {
         if (e.type === "mop") continue;
         const dx = p.x - e.x;
         const dy = p.y - e.y;
         const d = Math.hypot(dx, dy);
-        if (d > 48 && d < 235) {
-          e.x += (dx / d) * 85 * dt;
-          e.y += (dy / d) * 85 * dt;
+        if (d > (isGold ? 48 : rad) && d < reach) {
+          e.x += (dx / d) * pull * dt;
+          e.y += (dy / d) * pull * dt;
+          clampToRoom(state.layout, e, e.r);
         }
       }
     }
@@ -1370,7 +1425,7 @@ function updateWeapons(dt) {
         if (Math.hypot(e.x - sx, e.y - sy) < e.r + (isFlame ? 24 : 18) && e.flash <= 0) {
           const killed = damageEnemy(e, dmg, Math.cos(a) * 140, Math.sin(a) * 140, Math.random() < 0.25 + state.critBonus);
           if (killed) {
-            if (isGold) state.gems.push({ x: e.x, y: e.y, kind: "coin", val: 260, forcePull: true });
+            if (isGold) state.gems.push({ x: e.x, y: e.y, kind: "coin", val: Math.round(260 * state.coinMult), forcePull: true });
             state.enemies.splice(j, 1);
           }
         }
@@ -1395,7 +1450,7 @@ function updateWeapons(dt) {
             pierce: isFlame ? 3 : 2,
             bounces: 1,
             color: isFlame ? "#ff7a33" : "#ffd54a",
-            life: 0.95,
+            life: 0.95 * state.rangeMult,
             hitSet: new Set(),
           });
         }
@@ -1409,7 +1464,7 @@ function updateWeapons(dt) {
       const lv = p.weapons.hairdryer;
       const isFlame = !!(p.evolutions && p.evolutions.flame_tornado);
       p.cooldowns.hairdryer = Math.max(0.45, (1.3 - lv * 0.13) * cdMult * (isFlame ? 0.78 : 1));
-      const range = (165 + lv * 22) * (isFlame ? 1.25 : 1);
+      const range = (165 + lv * 22) * state.rangeMult * (isFlame ? 1.25 : 1);
       const dmg = (26 + lv * 15) * (isFlame ? 1.6 : 1);
       const dirs = isFlame ? [p.facing, p.facing + Math.PI] : [p.facing];
       for (const ang of dirs) {
@@ -1430,7 +1485,7 @@ function updateWeapons(dt) {
             pierce: isFlame ? 3 : 2,
             bounces: 1,
             color: isFlame ? "#ff5c28" : "#ffbe76",
-            life: 0.75,
+            life: 0.75 * state.rangeMult,
             hitSet: new Set(),
           });
         }
@@ -1466,7 +1521,7 @@ function updateWeapons(dt) {
       let cy = p.y;
       for (let k = 0; k < jumps; k++) {
         let best = null;
-        let bestD = isStorm ? 320 : 260;
+        let bestD = (isStorm ? 320 : 260) * state.rangeMult;
         for (const e of state.enemies) {
           if (hitSet.has(e)) continue;
           const d = Math.hypot(e.x - cx, e.y - cy);
@@ -1527,7 +1582,7 @@ function openLevelUp() {
         name: w.name,
         lv: cur + 1,
         rarity: cur >= 3 ? "r-gold" : cur === 0 ? "r-purple" : "r-cyan",
-        badge: cur === 0 ? "新外挂" : `LV.${cur + 1}`,
+        badge: cur === 0 ? "新部件" : `LV.${cur + 1}`,
         kw: w.tag,
         hint: w.evoHint || "",
       });
@@ -1550,8 +1605,13 @@ function openLevelUp() {
     const j = Math.floor(state.rng() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
   }
-  const choices = [...evoPool.slice(0, 1), ...pool].slice(0, 3);
+  const choices = draftCards(state, pool, evoPool);
+  const run = state;
+  const activeHand = state.draftCount;
+  const current = () => state === run && state.phase === "levelup" && state.draftCount === activeHand;
+  document.getElementById("draft-title").textContent = activeHand === 1 ? "今晚，想怎么扫？" : "再装一件，还是换个走法？";
   const applyChoice = (c) => {
+    if (activeHand === 1) state.firstRoute ??= routeFor(c.id);
     if (c.kind === "evolution") {
       p.evolutions[c.id] = true;
       sfx.playEvolution();
@@ -1572,11 +1632,30 @@ function openLevelUp() {
     }
   };
 
+  const completeChoice = () => {
+    const added = refreshRoutes(p);
+    screenLevelUp.hidden = true;
+    state.phase = "playing";
+    // Pairing the circuit immediately demonstrates its effect, never consumes
+    // or replaces a live clone, and does not bypass its cooldown.
+    if (added.some(r => r.id === "circuit") && !state.clones.length && p.cloneCd <= 0) triggerClone();
+    if (added.length) showToast(added.map(r => r.name + " · " + r.effect).join(" / "), "gold");
+    return added.length;
+  };
+
   const listEl = document.getElementById("choice-list");
   listEl.innerHTML = "";
   for (const c of choices) {
     const btn = document.createElement("button");
-    btn.className = `vcard ${c.rarity}`;
+    const route = routeFor(c.id);
+    const completes = route && !linked(p, route) &&
+      hasPart(p, route.lead === c.id ? route.mate : route.lead);
+    btn.dataset.card = c.id;
+    btn.className = `vcard ${c.rarity}${completes ? " linked" : ""}`;
+    if (route && (activeHand === 1 || completes)) {
+      c.badge = completes ? "接通 · " + route.name : route.name;
+      c.hint = completes ? route.effect : route.hint;
+    }
     const stars = c.kind === "evolution" ? "★★★★★" : c.kind === "weapon" ? "★".repeat(c.lv) + "☆".repeat(Math.max(0, 5 - c.lv)) : "✦✦✦";
     btn.innerHTML = `
       <div class="vcard-head">${c.badge}</div>
@@ -1587,24 +1666,24 @@ function openLevelUp() {
       ${c.hint ? `<div class="vcard-evo-hint">${c.hint}</div>` : ""}
     `;
     btn.onclick = () => {
+      if (!current()) return;
       applyChoice(c);
-      screenLevelUp.hidden = true;
-      state.phase = "playing";
-      if (c.kind !== "evolution") {
+      const paired = completeChoice();
+      if (!paired && c.kind !== "evolution") {
         spawnRing(p.x, p.y, 16, 130, "#ffd54a", 7, 0.3);
-        showToast(`✨ 焊上新外挂：${c.name}！`, "gold");
+        showToast(`夜班加装 · ${c.name}`, "gold");
       }
     };
     listEl.appendChild(btn);
   }
   document.getElementById("btn-take-all").onclick = () => {
     showRewardedAd("三选一我全都要", () => {
+      if (!current()) return;
       choices.forEach(applyChoice);
-      screenLevelUp.hidden = true;
-      state.phase = "playing";
+      const paired = completeChoice();
       sfx.playBigGold();
       spawnRing(p.x, p.y, 16, 180, "#ffd54a", 10, 0.36);
-      showToast("🔥 3 张战术卡牌全部焊上机身！", "gold");
+      if (!paired) showToast("🔥 3 张战术卡牌全部焊上机身！", "gold");
     });
   };
   screenLevelUp.hidden = false;
@@ -1624,7 +1703,7 @@ function checkCleanlinessMilestones() {
     state.milestones.m70 = true;
     sfx.playHordeHorn();
     spawnEnemy("mop", { x: 1050, y: 920 });
-    showToast("★★ 清扫 70%！结算 2 星宝箱 + 拖把王苏醒（引撞沙发击晕它）！", "pink");
+    showToast("★★ 清扫 70% · " + (state.enemies.some(e => e.type === "mop") ? rushHint() : "拖把王已击退"), "pink");
   }
   if (!state.milestones.m100 && pct >= 100) {
     state.milestones.m100 = true;
@@ -1674,8 +1753,7 @@ function finishRun(extracted, declineRevive = false) {
   const { safeItems, safeVal } = getSafeBoxValueAndItems();
 
   const streak = extracted ? save.extractStreak + 1 : 0;
-  const streakMult = streak >= 3 ? 1.5 : streak === 2 ? 1.25 : 1;
-  const earned = extracted ? Math.round(totalVal * streakMult) : safeVal;
+  const earned = extracted ? departureQuote(totalVal, save.extractStreak, state.streakLevel) : safeVal;
   if (extracted) sfx.playExtractSuccess();
   else if (!declineRevive) sfx.playDefeat();
 
@@ -1917,8 +1995,18 @@ function update(rawDt) {
     cl.x += cl.vx * dt;
     cl.y += cl.vy * dt;
     clampToRoom(state.layout, cl, 18);
-    cleanDustAt(state.dustLayer, cl.x, cl.y, 32);
-    if (state.cleanTracker.markClean(cl.x, cl.y, 34) > 0) checkCleanlinessMilestones();
+    const circuit = p.routes.circuit;
+    cleanDustAt(state.dustLayer, cl.x, cl.y, circuit ? 46 : 32);
+    const cleared = state.cleanTracker.markClean(cl.x, cl.y, circuit ? 48 : 34);
+    if (cleared > 0) {
+      if (circuit) {
+        p.charge = Math.min(100, p.charge + cleared * .65 * state.chargeMult * state.sweepMult);
+        cl.trail ??= [];
+        cl.trail.push({x:cl.x, y:cl.y, time:state.time});
+        if (cl.trail.length > 10) cl.trail.shift();
+      }
+      checkCleanlinessMilestones();
+    }
     if (cl.hitCd <= 0) {
       for (let j = state.enemies.length - 1; j >= 0; j--) {
         const e = state.enemies[j];
@@ -1961,7 +2049,7 @@ function update(rawDt) {
   const moveSpd = p.speed * slowMult;
   const tx = (mag > 0.05 ? (ix / Math.max(1, mag)) * moveSpd : 0) + windX;
   const ty = (mag > 0.05 ? (iy / Math.max(1, mag)) * moveSpd : 0) + windY;
-  const accel = Math.min(1, dt * (onWet ? 2.4 : 11)); // Ice-like slippery drift on wet floor!
+  const accel = Math.min(1, dt * (onWet ? 11 - 8.6 * bootRes : 11)); // Ice-like slippery drift on wet floor!
   if (Math.hypot(tx - p.vx, ty - p.vy) > 180 && mag > 0.2 && Math.random() < 0.45) {
     spawnParticles(p.x, p.y + 10, onWet ? "#7dd3fc" : "#e2e8f0", 2, 55, false);
   }
@@ -1998,7 +2086,7 @@ function update(rawDt) {
       cleanDustAt(state.dustLayer, p.x, p.y, cleanR);
       const newly = state.cleanTracker.markClean(p.x, p.y, cleanR + 8);
       if (newly > 0) {
-        p.charge = Math.min(100, p.charge + newly * 0.75 * state.chargeMult);
+        p.charge = Math.min(100, p.charge + newly * 0.75 * state.chargeMult * state.sweepMult);
         checkCleanlinessMilestones();
       }
     }
@@ -2134,20 +2222,22 @@ function update(rawDt) {
       state.keyTarget.opened = true;
       state.hasKey = false;
       state.coresEarned += 1;
-      grantLootReward(state.keyTarget.x, state.keyTarget.y, 42000, `🗝️ 成功撬开${state.keyTarget.label}！+💎1`);
+      grantLootReward(state.keyTarget.x, state.keyTarget.y, 42000, `🗝️ 成功撬开${state.keyTarget.label}！+💎1`, true);
     }
   }
 
   // 3-Tier Risk-Reward Search Spots (Blue 1.0s / Gold 2.2s / Red 3.6s + Slow Decay + Red Alarm!)
+  const quiet = p.routes.quiet && sheltered(p, state.layout);
   for (const spot of state.nativeSpots) {
     if (spot.searched) continue;
-    const dur = spot.openTime || 1.2;
+    const dur = (spot.openTime || 1.2) / (state.searchRate * (quiet ? 1.35 : 1));
+    spot.duration = dur;
     if (Math.hypot(p.x - spot.x, p.y - spot.y) < 66) {
       if (spot.tier === "red" && !spot.alarmed) {
         spot.alarmed = true;
         sfx.playHordeHorn();
         spawnRing(spot.x, spot.y, 20, 220, "#ff4268", 8, 0.4);
-        showToast("🚨 正在硬开【顶级红箱】！警报已吸引怪潮，死守 3.6 秒！", "pink");
+        showToast(`🚨 红箱惊动了怪潮！守住 ${dur.toFixed(1)} 秒！`, "pink");
         for (let k = 0; k < 4; k++) spawnEnemy();
       }
       spot.progress += dt / dur;
@@ -2158,7 +2248,7 @@ function update(rawDt) {
       }
       if (spot.progress >= 1) {
         spot.searched = true;
-        grantLootReward(spot.x, spot.y, spot.minVal, `🔍 ${spot.label}出货！`);
+        grantLootReward(spot.x, spot.y, spot.minVal, `🔍 ${spot.label}出货！`, spot.isSecret);
       }
     } else {
       spot.progress = Math.max(0, spot.progress - dt * 0.22); // Gentle decay so dodging doesn't wipe progress!
@@ -2168,7 +2258,8 @@ function update(rawDt) {
   // Boss & Elite Tiered Crates (Gold 2.2s / Red 3.4s + Slow Decay!)
   for (let i = state.crates.length - 1; i >= 0; i--) {
     const cr = state.crates[i];
-    const dur = cr.openTime || 2.2;
+    const dur = (cr.openTime || 2.2) / state.searchRate;
+    cr.duration = dur;
     if (Math.hypot(p.x - cr.x, p.y - cr.y) < 76) {
       if (cr.tier === "red" && !cr.alarmed) {
         cr.alarmed = true;
@@ -2217,7 +2308,7 @@ function update(rawDt) {
   // Charging Dock
   if (state.dock.active) {
     if (Math.hypot(p.x - state.dock.x, p.y - state.dock.y) <= state.dock.radius) {
-      state.dock.progress += dt / 3.0;
+      state.dock.progress += dt / state.dock.duration;
       state.dock.tickAcc += dt;
       if (state.dock.tickAcc >= 0.45) {
         state.dock.tickAcc = 0;
@@ -2264,7 +2355,8 @@ function update(rawDt) {
     paw.timer -= dt;
     if (paw.phase === "chase") {
       // Tracks player with smooth accelerating pursuit!
-      const chaseSpd = paw.timer < 0.7 ? 245 : 155;
+      paw.quiet = !!quiet;
+      const chaseSpd = (paw.timer < 0.7 ? 245 : 155) * (quiet ? .45 : 1);
       const dx = p.x - paw.x;
       const dy = p.y - paw.y;
       const d = Math.hypot(dx, dy) || 1;
@@ -2367,22 +2459,20 @@ function update(rawDt) {
       } else if (e.aiState === "windup") {
         if (e.aiTimer <= 0) {
           e.aiState = "charge";
+          e.skidding = false;
           e.aiTimer = 0.95;
           sfx.playZap();
         }
       } else if (e.aiState === "charge") {
-        e.x += Math.cos(e.chargeAng) * 440 * dt;
-        e.y += Math.sin(e.chargeAng) * 440 * dt;
-        const hitWall = clampToRoom(state.layout, e, e.r);
-        if (hitWall) {
-          e.aiState = "chase";
-          e.aiTimer = 3.2;
-          e.stun = 2.2;
+        const { slipping, impact } = advanceRush(state.layout, e, dt);
+        if (slipping) spawnText(e.x, e.y - 54, "打滑！", "#adf0ff", 16);
+        if (impact) {
           state.shake = 0.7;
           sfx.playBossStun();
           spawnRing(e.x, e.y, 18, 110, "#ffe066", 7, 0.3);
-          showToast("💫 拖把王一头撞晕在家具上！伤害 +50%，快集火！", "gold");
+          showToast(`${impact} · 晕眩 ${e.stun}s，易伤 +50%`, "gold");
         } else if (e.aiTimer <= 0) {
+          e.skidding = false;
           e.aiState = "chase";
           e.aiTimer = 2.6;
         }
@@ -2488,7 +2578,7 @@ function update(rawDt) {
         state.looseCoins += g.val;
         sfx.playXp();
       } else {
-        p.xp += g.val;
+        p.xp = Math.round((p.xp + g.val * state.xpMult) * 100) / 100;
         sfx.playXp();
         if (p.xp >= p.xpNext) {
           p.xp -= p.xpNext;
@@ -2498,6 +2588,7 @@ function update(rawDt) {
         }
       }
       state.gems.splice(i, 1);
+      if (state.phase === "levelup") break; // Keep the next XP pickup for after the choice.
     }
   }
 
@@ -2561,7 +2652,8 @@ function update(rawDt) {
     setHudText(hud.safeValue, `¥${getSafeBoxValueAndItems().safeVal.toLocaleString()}`);
     setHudText(hud.safeSlots, `尘盒 ${lockedCount}/${save.safeBoxSlots}`);
   }
-  setHudText(hud.haul,`随身 ¥${Math.round(getTotalRunValue()).toLocaleString()}`);
+  const payout = departureQuote(getTotalRunValue(), save.extractStreak, state.streakLevel);
+  setHudText(hud.haul,`${state.dock.active ? "现在撤离实拿" : "开桩可得"} ¥${payout.toLocaleString()}`);
   const docking = state.dock.active && Math.hypot(p.x - state.dock.x, p.y - state.dock.y) <= state.dock.radius;
   setHudText(hud.dock,docking ? `接触中 ${Math.round(state.dock.progress*100)}%` : state.dock.active ? "归桩可撤" : "清扫 35% 开启");
   setHudClass(hud.dock,"is-open",state.dock.active);
