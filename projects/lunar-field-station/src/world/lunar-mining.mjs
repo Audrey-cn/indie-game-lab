@@ -132,7 +132,7 @@ export function createMiningEffects(scene, height) {
   // Hot carbide-bit cutting sparks in HDR space (triggers selective Bloom pass).
   const sparkGeometry = new THREE.BoxGeometry(0.006, 0.006, 0.042);
   const sparks = new THREE.InstancedMesh(sparkGeometry, new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(3.6, 2.45, 1.15), toneMapped: false,
+    color: new THREE.Color().setRGB(1.82, 1.29, 0.67), toneMapped: false,
   }), 48);
   sparks.count = 0;
   sparks.frustumCulled = false;
@@ -158,9 +158,9 @@ export function createMiningEffects(scene, height) {
   puffCanvas.width = puffCanvas.height = 64;
   const pCtx = puffCanvas.getContext("2d");
   const pGrad = pCtx.createRadialGradient(32, 32, 3, 32, 32, 30);
-  pGrad.addColorStop(0, "rgba(255, 226, 178, 0.78)");
-  pGrad.addColorStop(0.38, "rgba(175, 232, 224, 0.34)");
-  pGrad.addColorStop(0.75, "rgba(130, 170, 168, 0.08)");
+  pGrad.addColorStop(0, "rgba(215, 192, 162, 0.48)");
+  pGrad.addColorStop(0.38, "rgba(161, 155, 144, 0.22)");
+  pGrad.addColorStop(0.75, "rgba(133, 128, 123, 0.04)");
   pGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
   pCtx.fillStyle = pGrad;
   pCtx.fillRect(0, 0, 64, 64);
@@ -168,7 +168,7 @@ export function createMiningEffects(scene, height) {
   const dustRings = Array.from({ length: 3 }, () => {
     const mat = new THREE.MeshBasicMaterial({
       map: puffTex, transparent: true, opacity: 0, side: THREE.DoubleSide,
-      depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      depthWrite: false, blending: THREE.NormalBlending, toneMapped: true,
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), mat);
     mesh.rotation.x = -Math.PI / 2;
@@ -226,14 +226,14 @@ export function createMiningEffects(scene, height) {
     arcIntensity = Math.max(0, arcIntensity - dt * 6.5);
     if (arcIntensity > 0.02) {
       arcLight.position.set(arcPos.x, arcPos.y + 0.08, arcPos.z);
-      arcLight.intensity = arcIntensity * (2.6 + Math.sin(cutClock * 38) * 1.15);
+      arcLight.intensity = arcIntensity * (1.38 + Math.sin(cutClock * 38) * 0.51);
       for (let i = 0; i < dustRings.length; i++) {
         const phase = (cutClock + i / dustRings.length) % 1;
         const { mesh, mat } = dustRings[i];
         mesh.visible = true;
-        mesh.position.set(arcPos.x, arcPos.y + 0.025 + phase * 0.14, arcPos.z);
-        mesh.scale.setScalar(0.65 + phase * 2.4);
-        mat.opacity = arcIntensity * Math.sin(phase * Math.PI) * 0.34;
+        mesh.position.set(arcPos.x + phase*0.12*Math.cos(i*2.4), arcPos.y + 0.020 + phase * 0.070, arcPos.z + phase*0.12*Math.sin(i*2.4));
+        mesh.scale.setScalar(0.47 + phase * 1.4);
+        mat.opacity = arcIntensity * Math.sin(phase * Math.PI) * 0.24;
       }
     } else {
       arcLight.intensity = 0;
@@ -276,7 +276,7 @@ export function createMiningEffects(scene, height) {
       const s = sparkList[i];
       s.life += dt;
       if (s.life >= s.maxLife) continue;
-      s.vy -= LUNAR_GRAVITY * 1.45 * dt;
+      s.vy -= LUNAR_GRAVITY * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.z += s.vz * dt;

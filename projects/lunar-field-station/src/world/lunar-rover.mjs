@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
+import { makeEquipmentFinish, scoreRoverAlloy } from "../rendering/lunar-equipment-finish.mjs";
 import { getAerospaceTrimSheet } from "../rendering/lunar-trim-sheet.mjs";
 
 const HALF_PI = Math.PI * 0.5;
@@ -136,6 +136,7 @@ function roverDustMask() {
       context.fillStyle = `rgba(${gray},${gray},${gray},.33)`;
       context.fillRect(random() * width, random() * height, 0.45 + random() * 1.95, 0.40 + random() * 1.50);
     }
+    scoreRoverAlloy(context, width, height, random);
   }, false);
   tile.wrapS = tile.wrapT = THREE.RepeatWrapping;
   return tile;
@@ -143,43 +144,57 @@ function roverDustMask() {
 
 // Rigid body parts are merged in rover coordinates. Deposits stay on the lower
 // armor, and different materials share the same abrasion at adjacent panel edges.
-function weatherRoverBody(material, tile, dustStrength, edgeStrength) {
+// datum > 0 is the local pivot height for articulated parts. Their scratches
+// rotate with the hardware while the fresh dust film favors the down side.
+function weatherRoverBody(material, tile, dustStrength, edgeStrength, datum = 0) {
   material.onBeforeCompile = shader => {
     shader.uniforms.roverDustMask = { value: tile };
-    shader.uniforms.roverDustProfile = { value: new THREE.Vector2(dustStrength, edgeStrength) };
+    shader.uniforms.roverDustProfile = { value: new THREE.Vector3(dustStrength, edgeStrength, datum) };
     shader.vertexShader = shader.vertexShader.replace("#include <common>", /* glsl */ `
       #include <common>
+      uniform vec3 roverDustProfile;
       varying vec3 roverSurfacePoint;
+      varying vec4 roverEdgeData;
     `).replace("#include <begin_vertex>", /* glsl */ `
       #include <begin_vertex>
       roverSurfacePoint = position;
+      float pivot = roverDustProfile.z;
+      float height = pivot > 0.0 ? pivot + (modelMatrix * vec4(position, 0.0)).y : position.y;
+      roverEdgeData = vec4(uv, height, max(0.0, -normal.y));
     `);
     shader.fragmentShader = shader.fragmentShader.replace("#include <common>", /* glsl */ `
       #include <common>
       uniform sampler2D roverDustMask;
-      uniform vec2 roverDustProfile;
+      uniform vec3 roverDustProfile;
+      varying vec4 roverEdgeData;
       varying vec3 roverSurfacePoint;
     `).replace("#include <color_fragment>", /* glsl */ `
       #include <color_fragment>
       vec3 panelPoint = roverSurfacePoint;
       vec2 panelUV = vec2(1.35 * panelPoint.z + 1.27 * panelPoint.x,
         5.06 * panelPoint.y + 1.54 * panelPoint.x - 0.87 * panelPoint.z);
-      float powderPattern = texture2D(roverDustMask, panelUV).r;
+      vec2 weather = texture2D(roverDustMask, panelUV).rg;
+      float powderPattern = weather.r;
+      float scratch = smoothstep(0.045, 0.46, weather.g - weather.r);
       float grains = texture2D(roverDustMask, vec2(panelUV.x * 2.9, panelUV.y * 1.85) + 0.42).r;
       float splash = smoothstep(0.45, 0.68, powderPattern) * 0.84
         + smoothstep(0.37, 0.69, grains) * 0.16;
       float tireThrow = max(1.0 - smoothstep(0.05, 0.39, abs(panelPoint.z + 0.53)),
         1.0 - smoothstep(0.04, 0.55, abs(panelPoint.z - 0.55)));
-      float seam = 1.0 - smoothstep(0.005, 0.029, abs(panelPoint.y - 0.461));
-      float lowerPanels = 1.0 - smoothstep(0.362, 0.615 + 0.036 * (powderPattern - 0.5), panelPoint.y);
-      float dustFilm = clamp(roverDustProfile.x * (lowerPanels * (0.10 + 0.70 * splash + 0.20 * tireThrow)
-        + 0.23 * seam * splash), 0.0, 1.0);
-      float nearEdge = max(1.0 - smoothstep(0.004, 0.022, abs(panelPoint.y - 0.611)), seam);
-      float edgeChip = roverDustProfile.y * nearEdge * smoothstep(0.57, 0.77, grains) * (1.0 - 0.64 * dustFilm);
-      vec3 bareMetal = vec3(0.267, 0.280, 0.282);
+      float seam = 1.0 - smoothstep(0.005, 0.029, abs(roverEdgeData.z - 0.461));
+      float lowerPanels = 1.0 - smoothstep(0.155, 0.68 + 0.07 * (powderPattern - 0.5), roverEdgeData.z);
+      float innerArch = roverEdgeData.w * (1.0 - smoothstep(0.57, 0.65, roverEdgeData.z));
+      float dustFilm = clamp(roverDustProfile.x * (lowerPanels * (0.32 + 0.61 * splash + 0.20 * tireThrow)
+        + 0.34 * innerArch * (0.45 + splash) + 0.23 * seam * splash), 0.0, 0.89);
+      vec2 borders = min(roverEdgeData.xy, 1.0 - roverEdgeData.xy);
+      float bevel = 1.0 - smoothstep(0.008, 0.083, min(borders.x, borders.y));
+      float nearEdge = max(bevel, max(1.0 - smoothstep(0.004, 0.022, abs(roverEdgeData.z - 0.611)), seam));
+      float edgeChip = roverDustProfile.y * max(nearEdge * smoothstep(0.49, 0.71, grains), scratch)
+        * (1.0 - 0.42 * dustFilm);
+      vec3 bareMetal = vec3(0.52, 0.54, 0.56);
       vec3 dustColor = mix(vec3(0.102, 0.088, 0.074), vec3(0.283, 0.257, 0.227), grains);
-      diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.23 * seam * splash), bareMetal, edgeChip * 0.82);
-      diffuseColor.rgb = mix(diffuseColor.rgb, dustColor, dustFilm);
+      diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.23 * seam * splash), bareMetal, edgeChip * 0.91);
+      diffuseColor.rgb = mix(diffuseColor.rgb, dustColor, dustFilm * (1.0 - 0.48 * edgeChip));
     `).replace("#include <roughnessmap_fragment>", /* glsl */ `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(mix(roughnessFactor, 0.44, edgeChip), 0.94, dustFilm);
@@ -520,6 +535,11 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     for (const s of [-1, 1]) {
       pin(motor, rim, radius * 0.72, 0.016, s * radius * 0.96, 0, 0, "x", 14);
       pin(motor, accent, radius * 0.42, 0.010, s * (radius * 0.96 + 0.009), 0, 0, "x", 10);
+      for (let bolt = 0; bolt < 5; bolt++) {
+        const a = bolt * TAU / 5;
+        pin(motor, iron, 0.004, 0.004, s * (radius * 0.96 + 0.009),
+          radius * 0.57 * Math.cos(a), radius * 0.57 * Math.sin(a), "x", 6);
+      }
     }
     motor.attach();
     return pivot;
@@ -540,24 +560,41 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
   box(carriage, scanStatus, 0.022, 0.012, 0.034, 0.045, -0.016, 0.015, 0.002);
   carriage.attach();
 
-  // Holographic cyan laser pre-scan cone & target ring projected from the wrist optics before drilling bite
-  const scanBeamMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.32, 2.8, 2.55), toneMapped: false, transparent: true, opacity: 0,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  // Two coaxial ranging lobes in one draw, anchored to the wrist aperture.
+  // A grazing-view fade suppresses the hard silhouette of the outer shell.
+  const scanBeamMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    uniforms: { uSweep: { value: 0 }, uPower: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vView, vNormal;
+      varying float vRange;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vView = -mv.xyz;
+        vNormal = normalMatrix * normal;
+        vRange = 1.0 - uv.y;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vView, vNormal;
+      varying float vRange;
+      uniform float uPower, uSweep;
+      void main() {
+        float angle = clamp(abs(dot(normalize(vNormal), normalize(vView))), 0.0, 1.0);
+        float edge = pow(angle, 2.6);
+        float pulse = pow(0.5 + 0.5 * cos(28.0 * vRange - uSweep), 7.0);
+        float axial = smoothstep(0.0, 0.06, vRange) * (1.0 - smoothstep(0.61, 1.0, vRange));
+        gl_FragColor = vec4(vec3(0.52,0.85,1.0), uPower * axial * edge * (0.105 + 0.047 * pulse));
+      }
+    `,
   });
-  const scanBeam = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.28, 16, 1, true), scanBeamMat);
-  scanBeam.position.set(-0.036, -0.18, -0.014);
+  const lobes = [0.016, 0.044].map(r => new THREE.CylinderGeometry(0.003, r, 0.235, 12, 1, true));
+  const scanBeam = new THREE.Mesh(mergeGeometries(lobes), scanBeamMat);
+  for (const lobe of lobes) lobe.dispose();
+  scanBeam.position.set(-0.039, -0.1625, -0.016);
   scanBeam.visible = false;
   wrist.add(scanBeam);
-  const scanRingMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.45, 3.1, 2.8), toneMapped: false, transparent: true, opacity: 0,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const scanRing = new THREE.Mesh(new THREE.RingGeometry(0.052, 0.068, 24), scanRingMat);
-  scanRing.rotation.x = -HALF_PI;
-  scanRing.position.set(0, -0.26, 0);
-  scanRing.visible = false;
-  wrist.add(scanRing);
 
   const drill = new THREE.Group();
   drill.name = "sampling-spindle";
@@ -605,15 +642,9 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
   storageHardware.add(rim, new THREE.TorusGeometry(0.083, 0.004, 5, 28), [0, -0.023, 0], [HALF_PI, 0, 0]);
   serviceBolt(storageHardware, rim, rubber, -0.083, -0.089, -0.054, "y");
   serviceBolt(storageHardware, rim, rubber, -0.084, -0.089, 0.054, "y");
+  const cupStatus = lenses(0xffbb70, 0.24);
+  for (const x of [-0.024, 0, 0.024]) box(storageHardware, cupStatus, 0.015, 0.006, 0.006, x, -0.013, 0.101, 0.001);
   storageHardware.attach();
-  const cupGlowMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.42, 2.6, 2.35), toneMapped: false, transparent: true, opacity: 0.18,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const cupGlowRing = new THREE.Mesh(new THREE.RingGeometry(0.074, 0.092, 24), cupGlowMat);
-  cupGlowRing.rotation.x = -HALF_PI;
-  cupGlowRing.position.y = 0.003;
-  storage.add(cupGlowRing);
   const cupPetals = [-1, 1].map(side => {
     const hingeGroup = new THREE.Group();
     hingeGroup.position.set(side * 0.092, 0.004, 0);
@@ -822,23 +853,16 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     drillHeatMat.emissiveIntensity = drillHeat * 3.1;
     scanStatus.emissiveIntensity = 0.40 + slew * (0.95 + cutting * 0.55);
 
-    // Pre-drill cyan holographic laser targeting cone & reticle ring
+    // A short lidar sweep before the drill engages.
     const preScan = operating && feedDepth > 0.52 && scanProgress < 0.36 ? smootherstep(feedDepth, 0.52, 0.88) * (1 - smootherstep(scanProgress, 0.28, 0.36)) : 0;
     scanBeam.visible = preScan > 0.02;
-    scanRing.visible = preScan > 0.02;
-    if (preScan > 0.02) {
-      const pulse = 0.72 + 0.28 * Math.sin(animTime * 24);
-      scanBeamMat.opacity = preScan * 0.34 * pulse;
-      scanRingMat.opacity = preScan * 0.78 * pulse;
-      const ringScale = 1.25 - preScan * 0.35 + Math.sin(animTime * 16) * 0.06;
-      scanRing.scale.setScalar(ringScale);
-      scanRing.rotation.z = animTime * 3.2;
-    }
+    scanBeamMat.uniforms.uPower.value = preScan;
+    scanBeamMat.uniforms.uSweep.value = animTime * 15;
 
     // Auto-opening glowing sample storage cup petals while stowing/delivering a core
     const wantLidOpen = delivering || (operating && seal > 0.25) ? 1 : 0;
     lidOpen = damp(lidOpen, wantLidOpen, 12, dt);
-    cupGlowMat.opacity = 0.14 + lidOpen * 0.72 * (0.85 + 0.15 * Math.sin(animTime * 10));
+    cupStatus.emissiveIntensity = 0.24 + lidOpen * 1.34 * (0.85 + 0.15 * Math.sin(animTime * 10));
     for (const { hingeGroup, side } of cupPetals) {
       hingeGroup.rotation.z = -side * lidOpen * 1.65;
     }
@@ -848,7 +872,6 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     drill.visible = false;
     gripper.visible = true;
     scanBeam.visible = false;
-    scanRing.visible = false;
     // Crisp hydraulic snap clamp curve on jaws
     const jawClose = Math.pow(clamp(clamped, 0, 1), 0.45);
     for (const [index, jaw] of jaws.entries()) jaw.position.x = (index * 2 - 1) * lerp(0.050, 0.025, jawClose);
@@ -1079,6 +1102,8 @@ function makeWheel(parent, side, z, index, materials) {
   // The motor housing and caliper shift with steering and suspension; the rotor and rim revolve.
   const stationary = partBatch(steering);
   pin(stationary, iron, 0.092, 0.117, side * -0.102, 0, 0);
+  // Radial cooling collars, baked into the existing stationary hub batch.
+  for (let i = 0; i < 4; i++) pin(stationary, rim, 0.102, 0.005, side * (-0.15 + i * 0.012), 0, 0, "x", 16);
   pin(stationary, undercarriage, 0.119, 0.027, side * -0.088, 0, 0);
   for (let bolt = 0; bolt < 6; bolt++) {
     const theta = bolt * TAU / 6;
@@ -1174,6 +1199,7 @@ export function createLunarRover({ glow } = {}) {
   });
   const frontLamps = lenses(0xdaf1ff, 3.1);
   const rearLamps = lenses(0xff6940, 2.85);
+  const shieldStatus = lenses(0xb6d9e8, 0.04);
   const indicator = lenses(0xffba6a, 1.45);
 
   // Redesigned Wedge-Stance Tapered Armored Hull (forward-leaning explorer silhouette instead of flat boxy tub).
@@ -1378,7 +1404,10 @@ export function createLunarRover({ glow } = {}) {
   strut(body, iron, [0.431, 0.658, 0.655], [0.526, 0.854, 0.697], 0.041, 0.051);
   pin(body, iron, 0.071, 0.056, 0.533, 0.863, 0.697, "y");
   pin(body, accent, 0.054, 0.035, 0.533, 0.900, 0.697, "y");
-  const sampler = createSampler(rover, { iron, rim, accent, rubber, optics });
+  const worn = (mat, strength, datum) => weatherRoverBody(mat.clone(), dustMask, strength, 0.84, datum);
+  const sampler = createSampler(rover, {
+    iron: worn(iron, 0.53, 0.47), rim: worn(rim, 0.35, 0.47), accent, rubber, optics,
+  });
   const kitRack = new THREE.Object3D();
   kitRack.name = "Rear construction case rack";
   kitRack.position.set(-0.145, 0.684, 0.97);
@@ -1406,8 +1435,12 @@ export function createLunarRover({ glow } = {}) {
     box(body, rubber, 0.026, 0.19, 0.41, x, 0.54, 0.345, 0.017);
     box(body, sideBlanket, 0.035, 0.172, 0.38, x + side * 0.012, 0.549, 0.359, 0.016);
     box(body, iron, 0.022, 0.116, 0.286, x + side * 0.01, 0.562, -0.335, 0.013);
-    for (let g = 0; g < 4; g++) {
-      box(body, rim, 0.008, 0.008, 0.243, x + side * 0.025, 0.525 + 0.021 * g, -0.337, 0.003);
+    for (let g = 0; g < 6; g++) {
+      box(body, sillMetal, 0.016, 0.006, 0.243, x + side * 0.027, 0.52 + 0.016 * g, -0.337, 0.002);
+    }
+    for (const z of [-0.569, -0.255, 0.091, 0.403, 0.604]) {
+      pin(body, sillMetal, 0.012, 0.009, x + side * 0.034, 0.41, z, "x", 6);
+      pin(body, lowerArmor, 0.005, 0.003, x + side * 0.039, 0.41, z, "x", 6);
     }
 
     // Rocker-bogie links sit behind each wheel and connect at the hub pickups.
@@ -1436,6 +1469,7 @@ export function createLunarRover({ glow } = {}) {
     box(body, frontLamps, 0.134, 0.036, 0.016, side * 0.33, 0.598, -0.816, 0.007);
     box(body, iron, 0.137, 0.067, 0.041, side * 0.37, 0.493, 0.735, 0.015);
     box(body, rearLamps, 0.091, 0.022, 0.013, side * 0.37, 0.496, 0.757, 0.004);
+    box(body, shieldStatus, 0.062, 0.009, 0.009, side * 0.37, 0.476, 0.756, 0.002);
     glow?.(rover, 0xd8f4ff, 0.20, 0.22, side * 0.33, 0.60, -0.824);
     glow?.(rover, 0xff5a42, 0.16, 0.28, side * 0.37, 0.499, 0.769);
   }
@@ -1582,7 +1616,13 @@ export function createLunarRover({ glow } = {}) {
     beam.renderOrder = 3;
     rover.add(beam);
   }
-  const standardRoverParts = [...rover.children];
+  // The spring acts on render parts only. Axles and simulation transforms
+  // remain on the rigid parent; the sampling arm parks at neutral for IK.
+  const sprung = new THREE.Group();
+  sprung.name = "sprung-chassis";
+  sprung.add(...rover.children);
+  rover.add(sprung);
+  const standardRoverParts = [sprung];
 
   // Twin rear HDR ion boost thruster plumes (triggers selective Bloom when boosting).
   const plumeGeo = new THREE.ConeGeometry(0.078, 0.62, 12, 1, true);
@@ -1593,7 +1633,7 @@ export function createLunarRover({ glow } = {}) {
     gold: { outer: [2.4, 1.35, 0.22], inner: [3.4, 2.9, 1.6], light: 0xffc864 },
     crimson: { outer: [2.6, 0.28, 0.52], inner: [3.4, 1.85, 1.2], light: 0xff5a7a },
     ufo: { outer: [0.45, 2.6, 1.35], inner: [2.6, 3.6, 2.9], light: 0x6bffb8 },
-    shockwave: { outer: [2.4, 0.35, 3.4], inner: [3.8, 2.9, 3.8], light: 0xe08cff },
+    shockwave: { outer: [0.52, 0.71, 0.92], inner: [1.75, 1.53, 1.21], light: 0xffd4a0 },
   };
   const plumeMat = new THREE.ShaderMaterial({
     uniforms: {
@@ -1709,19 +1749,19 @@ export function createLunarRover({ glow } = {}) {
   box(titanBatch, crimsonCoilMat, 0.58, 0.028, 0.02, -0.14, 0.85, 1.225, 0.004);
   titanBatch.attach();
 
-  // 3) X-00 Pocket UFO Saucer Kit (Easter Egg Mini Flying Saucer with spinning plasma rim, glass cockpit dome, pilot & anti-grav rings!)
+  // X-00: retain the cockpit, pilot and spinning perimeter assembly.
   const ufoKit = new THREE.Group();
   ufoKit.name = "chassis-ufo-kit";
   ufoKit.visible = false;
   rover.add(ufoKit);
-  const ufoNeonMat = lenses(0x6bffb8, 3.0);
-  const ufoVioletMat = lenses(0xd580ff, 2.8);
+  const ufoNeonMat = lenses(0xc4e6eb, 0.98);
+  const ufoVioletMat = lenses(0xffb462, 0.94);
   const ufoHullBatch = partBatch(ufoKit);
   // Upper & lower spun titanium saucer disc + beveled rim collar
   ufoHullBatch.add(paint, new THREE.CylinderGeometry(0.38, 0.84, 0.13, 28), [0, 0.52, 0]);
   ufoHullBatch.add(undercarriage, new THREE.CylinderGeometry(0.84, 0.34, 0.11, 28), [0, 0.40, 0]);
   ufoHullBatch.add(iron, new THREE.TorusGeometry(0.84, 0.042, 10, 32), [0, 0.46, 0], [HALF_PI, 0, 0]);
-  ufoHullBatch.add(ufoNeonMat, new THREE.TorusGeometry(0.39, 0.018, 8, 24), [0, 0.59, 0], [HALF_PI, 0, 0]);
+  ufoHullBatch.add(rim, new THREE.TorusGeometry(0.39, 0.018, 8, 24), [0, 0.59, 0], [HALF_PI, 0, 0]);
   // Twin rear warp thruster pods
   for (const side of [-1, 1]) {
     box(ufoHullBatch, iron, 0.14, 0.11, 0.24, side * 0.23, 0.44, 0.72, 0.02);
@@ -1736,12 +1776,12 @@ export function createLunarRover({ glow } = {}) {
   }
   ufoHullBatch.attach();
 
-  // Spinning outer plasma ring with 8 glowing gravity nodes
+  // Rotating metal lip with eight navigation lights.
   const ufoSpinRing = new THREE.Group();
   ufoSpinRing.position.set(0, 0.46, 0);
   ufoKit.add(ufoSpinRing);
   const spinBatch = partBatch(ufoSpinRing);
-  spinBatch.add(ufoNeonMat, new THREE.TorusGeometry(0.885, 0.016, 8, 32), [0, 0, 0], [HALF_PI, 0, 0]);
+  spinBatch.add(iron, new THREE.TorusGeometry(0.885, 0.016, 8, 32), [0, 0, 0], [HALF_PI, 0, 0]);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
     const nx = Math.cos(a) * 0.86, nz = Math.sin(a) * 0.86;
@@ -1770,21 +1810,6 @@ export function createLunarRover({ glow } = {}) {
   ufoDome.position.set(0, 0.57, 0);
   ufoKit.add(ufoDome);
 
-  // Underside pulsing anti-gravity tractor rings
-  const ufoGravRing1 = new THREE.Mesh(new THREE.RingGeometry(0.32, 0.44, 28), new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.45, 2.8, 1.7), toneMapped: false, transparent: true, opacity: 0.65,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  }));
-  ufoGravRing1.rotation.x = HALF_PI;
-  ufoGravRing1.position.set(0, 0.24, 0);
-  const ufoGravRing2 = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.25, 24), new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.1, 0.75, 3.1), toneMapped: false, transparent: true, opacity: 0.55,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  }));
-  ufoGravRing2.rotation.x = HALF_PI;
-  ufoGravRing2.position.set(0, 0.14, 0);
-  ufoKit.add(ufoGravRing1, ufoGravRing2);
-
   let currentChassis = "explorer";
   function setChassis(id = "explorer") {
     currentChassis = id;
@@ -1808,84 +1833,26 @@ export function createLunarRover({ glow } = {}) {
     }
   }
 
-  // --- 3D Roguelite Visual Evolution Attachments (Crystal-Clear Rim-Only Shield Halo, Tesla Arc Lightning, Neon Wheel Rings, Shockwave Aura) ---
-  const shieldMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
-    vertexShader: /* glsl */ `
-      varying vec3 vNorm;
-      varying vec3 vView;
-      varying vec3 vPos;
-      void main() {
-        vPos = position;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vNorm = normalize(normalMatrix * normal);
-        vView = normalize(-mv.xyz);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uOpacity;
-      varying vec3 vNorm;
-      varying vec3 vView;
-      varying vec3 vPos;
-      void main() {
-        // Steep rim-only Fresnel: 100% transparent over the rover body so zero milky fog ever obscures the chassis!
-        float ndv = abs(dot(normalize(vNorm), normalize(vView)));
-        float rim = pow(max(0.0, 1.0 - ndv), 4.2);
-        float scan = smoothstep(0.92, 1.0, sin(vPos.y * 9.0 - uTime * 3.8));
-        float grid = 0.72 + 0.28 * sin(vPos.x * 22.0 + uTime * 2.0) * cos(vPos.z * 22.0 - uTime * 1.8);
-        vec3 col = mix(vec3(0.24, 0.92, 1.15), vec3(0.65, 1.45, 1.55), scan);
-        float a = (rim * 0.56 + scan * rim * 0.34) * grid * uOpacity;
-        gl_FragColor = vec4(col, clamp(a, 0.0, 0.42));
-      }
-    `,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide, toneMapped: false,
-  });
-  const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.42, 32, 20), shieldMat);
-  shieldDome.scale.set(0.84, 0.64, 1.06);
-  shieldDome.position.set(0, 0.64, 0.04);
-  shieldDome.visible = false;
-  shieldDome.renderOrder = 5;
-  rover.add(shieldDome);
-
-  // Crackling HDR Tesla Magnet Arc Lightning Beam leaping from Rover to active Crystal Vein!
-  const teslaPositions = new Float32Array(12 * 3);
-  const teslaGeo = new THREE.BufferGeometry();
-  teslaGeo.setAttribute("position", new THREE.BufferAttribute(teslaPositions, 3));
-  const teslaMat = new THREE.LineBasicMaterial({
-    color: new THREE.Color().setRGB(0.55, 3.2, 3.1), toneMapped: false, transparent: true, opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-  });
-  const teslaLine = new THREE.Line(teslaGeo, teslaMat);
-  teslaLine.frustumCulled = false;
-  teslaLine.visible = false;
-  rover.add(teslaLine);
-  const teslaLocalTarget = new THREE.Vector3();
-
-  // Shockwave Super-Boost Aura Ring (Asphalt-style Shockwave burst!)
-  const shockwaveRingMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.4, 0.65, 3.4), toneMapped: false, transparent: true, opacity: 0,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const shockwaveRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.15, 32), shockwaveRingMat);
-  shockwaveRing.rotation.x = HALF_PI;
-  shockwaveRing.position.set(0, 0.56, 0.65);
-  shockwaveRing.visible = false;
-  rover.add(shockwaveRing);
+  // Magnet acquisition is a straight, fine tracking line from the deck sensor.
+  const lockGeo = new THREE.BufferGeometry();
+  lockGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0.92, 0.25, 0, 0, 0], 3));
+  const lockLine = new THREE.Line(lockGeo, new THREE.LineBasicMaterial({
+    color: 0xbce0f0, transparent: true, opacity: 0.46, depthWrite: false,
+  }));
+  lockLine.visible = lockLine.frustumCulled = false;
+  rover.add(lockLine);
+  const lockPoint = new THREE.Vector3();
 
   let boostVis = 0;
-  let shockVis = 0;
   function setBoostVisual(active, dt = 0.016, time = 0, shockwave = false) {
     boostVis = THREE.MathUtils.damp(boostVis, active ? (shockwave ? 1.55 : 1) : 0, active ? 18 : 11, dt);
-    shockVis = THREE.MathUtils.damp(shockVis, shockwave ? 1 : 0, shockwave ? 16 : 9, dt);
     if (shockwave) applyThemeColors("shockwave");
     else applyThemeColors(activeTheme);
     const visible = boostVis > 0.02;
     plumeMat.uniforms.uPower.value = boostVis;
     plumeMat.uniforms.uTime.value = time;
     thrusterLight.intensity = boostVis * (shockwave ? 3.8 : 2.2);
-    reactorCoreMat.emissiveIntensity = 1.25 + 0.25 * Math.sin(time * 2.8) + boostVis * 2.4;
+    reactorCoreMat.emissiveIntensity = 0.42 + 0.07 * Math.sin(time * 2.8) + boostVis * 1.25;
     mastHead.rotation.y = Math.sin(time * 0.72) * 0.22 * (1 - Math.min(1, boostVis) * 0.8);
     mastHead.rotation.x = -Math.min(1, boostVis) * 0.14;
     const stretch = 0.55 + boostVis * (0.76 + 0.14 * Math.sin(time * 52));
@@ -1897,69 +1864,33 @@ export function createLunarRover({ glow } = {}) {
       ufoKit.position.y = 0.06 + Math.sin(time * 5.2) * 0.045;
       ufoSpinRing.rotation.y = time * (5.2 + boostVis * 9.5);
       ufoPilot.rotation.y = Math.sin(time * 2.4) * 0.35;
-      const gPulse = 0.85 + 0.22 * Math.sin(time * 9.5);
-      ufoGravRing1.scale.setScalar(gPulse);
-      ufoGravRing2.scale.setScalar(1.7 - gPulse * 0.65);
-    }
-    shockwaveRing.visible = shockVis > 0.03;
-    if (shockwaveRing.visible) {
-      const pulse = (time * 4.5) % 1;
-      shockwaveRing.scale.setScalar(0.85 + pulse * 1.45);
-      shockwaveRing.position.z = 0.55 + pulse * 0.95;
-      shockwaveRingMat.opacity = shockVis * (1 - pulse) * 0.85;
     }
   }
 
-  const wheelMaterials = { tire: wireTireMaterial(), tread, rim, undercarriage, iron, accent, rimFlash, chalk, paint, machine };
+  const wheelMaterials = {
+    tire: worn(wireTireMaterial(), 0.81, TIRE_RADIUS), tread: worn(tread, 0.93, TIRE_RADIUS),
+    rim: worn(rim, 0.53, TIRE_RADIUS), undercarriage: worn(undercarriage, 0.92, TIRE_RADIUS),
+    iron: worn(iron, 0.94, TIRE_RADIUS), paint: worn(paint, 0.99, TIRE_RADIUS),
+    machine: worn(machine, 0.67, TIRE_RADIUS), accent, rimFlash, chalk,
+  };
   const wheelHubs = [];
-  const wheelGlowMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.45, 2.8, 2.6), toneMapped: false, transparent: true, opacity: 0,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const wheelGlowGeo = new THREE.RingGeometry(0.185, 0.218, 20);
   for (const side of [-1, 1]) {
     for (const [index, z] of [-0.59, 0.04, 0.62].entries()) {
-      const wh = makeWheel(rover, side, z, index, wheelMaterials);
-      const glowRing = new THREE.Mesh(wheelGlowGeo, wheelGlowMat);
-      glowRing.rotation.y = side * HALF_PI;
-      glowRing.position.x = side * 0.116;
-      wh.hub.add(glowRing);
-      wheelHubs.push(wh);
+      wheelHubs.push(makeWheel(rover, side, z, index, wheelMaterials));
     }
   }
 
-  let shieldVis = 0;
+  // Retain gameplay cues as physical status lamps and inspection tabs.
   function setVisualEvolution({ shield = 0, magnetTarget = null, stuntGlow = 0, fever = false, shockwave = false, dt = 0.016, time = 0 } = {}) {
-    shieldVis = THREE.MathUtils.damp(shieldVis, shield > 0 ? 1 : 0, 8, dt);
-    shieldDome.visible = shieldVis > 0.02;
-    if (shieldDome.visible) {
-      shieldMat.uniforms.uTime.value = time;
-      shieldMat.uniforms.uOpacity.value = shieldVis * 0.85;
-    }
-    const wantWheelGlow = Math.max(stuntGlow, fever ? 0.9 : 0, shockwave ? 1.0 : 0);
-    wheelGlowMat.opacity = THREE.MathUtils.damp(wheelGlowMat.opacity, wantWheelGlow * 0.78, 10, dt);
-    if (shockwave) wheelGlowMat.color.setRGB(2.6, 0.7, 3.6);
-    else if (fever) wheelGlowMat.color.setRGB(3.1, 2.1, 0.55);
-    else wheelGlowMat.color.setRGB(0.45, 2.8, 2.6);
-
+    shieldStatus.emissiveIntensity = THREE.MathUtils.damp(shieldStatus.emissiveIntensity,
+      shield > 0 ? 1.9 + 0.27 * Math.sin(time * 5) : 0.04, 8, dt);
+    const pulse = Math.max(stuntGlow, fever ? 0.9 : 0, shockwave ? 1 : 0);
+    rimFlash.emissiveIntensity = THREE.MathUtils.damp(rimFlash.emissiveIntensity, 0.45 + 1.75 * pulse, 10, dt);
+    lockLine.visible = Boolean(magnetTarget);
     if (magnetTarget) {
-      rover.worldToLocal(teslaLocalTarget.copy(magnetTarget));
-      const sx = 0, sy = 0.92, sz = 0.25;
-      const ex = teslaLocalTarget.x, ey = teslaLocalTarget.y + 0.45, ez = teslaLocalTarget.z;
-      for (let i = 0; i < 12; i++) {
-        const f = i / 11;
-        const jitter = (i === 0 || i === 11) ? 0 : Math.sin(f * Math.PI) * 0.16;
-        const px = THREE.MathUtils.lerp(sx, ex, f) + Math.sin(time * 64 + i * 2.9) * jitter;
-        const py = THREE.MathUtils.lerp(sy, ey, f) + Math.cos(time * 57 + i * 3.7) * jitter + Math.sin(f * Math.PI) * 0.24;
-        const pz = THREE.MathUtils.lerp(sz, ez, f) + Math.sin(time * 71 + i * 2.1) * jitter;
-        teslaPositions[i * 3] = px;
-        teslaPositions[i * 3 + 1] = py;
-        teslaPositions[i * 3 + 2] = pz;
-      }
-      teslaGeo.attributes.position.needsUpdate = true;
-      teslaLine.visible = true;
-    } else {
-      teslaLine.visible = false;
+      rover.worldToLocal(lockPoint.copy(magnetTarget));
+      lockGeo.attributes.position.setXYZ(1, lockPoint.x, lockPoint.y + 0.45, lockPoint.z);
+      lockGeo.attributes.position.needsUpdate = true;
     }
   }
 
@@ -1983,25 +1914,50 @@ export function createLunarRover({ glow } = {}) {
     mesh.receiveShadow = true;
     return mesh;
   }
+  const linkFinish = worn(undercarriage, 0.9, 0.33);
+  const shockFinish = worn(iron, 0.76, 0.51);
   for (const wheel of wheelHubs) {
     const { x, z } = wheel;
     const side = Math.sign(x);
-    const trailingLink = suspensionMesh(strutGeometry, undercarriage, "suspension-trailing-link");
+    const trailingLink = suspensionMesh(strutGeometry, linkFinish, "suspension-trailing-link");
     const linkagePivot = new THREE.Vector3(side * 0.520, 0.350, z * 0.87);
     const shock = new THREE.Group();
     shock.name = "suspension-coilover";
     shock.position.set(side * 0.458, 0.510, z * 0.70);
-    const sleeve = suspensionMesh(sleeveGeometry, iron, "damper-cylinder");
+    const sleeve = suspensionMesh(sleeveGeometry, shockFinish, "damper-cylinder");
     sleeve.position.y = 0.028;
     const piston = suspensionMesh(pistonGeometry, machine, "damper-piston");
     const spring = suspensionMesh(springGeometry, accent, "damper-spring");
     shock.add(sleeve, piston, spring);
     rover.add(trailingLink, shock);
     standardRoverParts.push(wheel.mount, trailingLink, shock);
-    suspension.push({ wheel, side, linkagePivot, trailingLink, shock, piston, spring });
+    suspension.push({ wheel, side, linkagePivot, trailingLink, shock, piston, spring, anchor: shock.position.clone() });
   }
-  function updateSuspension(wheelLoad = []) {
-    for (const [index, { wheel, side, linkagePivot, trailingLink, shock, piston, spring }] of suspension.entries()) {
+
+  const pivot = new THREE.Vector3();
+  let heaveRate = 0, nodRate = 0;
+  function updateSuspension(wheelLoad = [], dt = 0, speed = 0, brake = false, driving = false) {
+    if (!driving) {
+      // Original one-argument callers (including race), reset and precision operations.
+      sprung.position.y = sprung.rotation.x = heaveRate = nodRate = 0;
+    } else if (dt > 0) {
+      const [fl, ml, bl, fr, mr, br] = wheelLoad;
+      const pressure = (fl + ml + bl + fr + mr + br) / 6;
+      const impact = THREE.MathUtils.clamp((pressure - 1) * 0.022, -0.012, 0.029);
+      const decel = brake ? THREE.MathUtils.clamp(speed * 0.55, -1, 1) * Math.min(1, pressure) : 0;
+      const tilt = THREE.MathUtils.clamp((fl + fr - bl - br) * 0.0035 - 0.026 * decel, -0.033, 0.033);
+      // Bounded substeps prevent a slow frame from pumping energy into the springs.
+      const duration = Math.min(dt, 0.1);
+      const steps = Math.ceil(duration * 120);
+      const h = duration / steps;
+      for (let i = 0; i < steps; i++) {
+        heaveRate += ((impact - sprung.position.y) * 265 - heaveRate * 17) * h;
+        nodRate += ((tilt - sprung.rotation.x) * 183 - nodRate * 16) * h;
+        sprung.position.y += h * heaveRate;
+        sprung.rotation.x += h * nodRate;
+      }
+    }
+    for (const [index, { wheel, side, linkagePivot, trailingLink, shock, piston, spring, anchor }] of suspension.entries()) {
       const { mount, hub, compliantTire, treadSpin, tireRadius } = wheel;
       const deflection = roverTireDeflection(wheelLoad[index]);
       // Keep the unloaded crown circular and leave the machined hub at its rigid radius.
@@ -2010,8 +1966,10 @@ export function createLunarRover({ glow } = {}) {
       treadSpin.rotation.x = hub.rotation.x;
 
       axleJoint.set(side * 0.523, mount.position.y, mount.position.z);
-      offset.subVectors(axleJoint, linkagePivot);
-      trailingLink.position.copy(linkagePivot).addScaledVector(offset, 0.5);
+      pivot.copy(linkagePivot).applyQuaternion(sprung.quaternion).add(sprung.position);
+      shock.position.copy(anchor).applyQuaternion(sprung.quaternion).add(sprung.position);
+      offset.subVectors(axleJoint, pivot);
+      trailingLink.position.copy(pivot).addScaledVector(offset, 0.5);
       trailingLink.scale.y = offset.length();
       trailingLink.quaternion.setFromUnitVectors(up, offset.normalize());
 

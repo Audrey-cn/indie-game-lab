@@ -63,8 +63,8 @@ function applyTrackSurface(material, uniforms) {
       float trackPacked = lunarImprint.g * trackVisibility;
       float trackCleat = lunarImprint.r * treadVisibility;
       float trackSpill = lunarImprint.b * trackVisibility;
-      // Modest band brightening from compaction, localized cleat shade and loose edges.
-      diffuseColor.rgb *= (1.0 + 0.32 * trackPacked) * (1.0 - 0.43 * trackCleat - 0.17 * trackSpill);
+      // Reflective compacted bed, dark chevrons, loose ridges.
+      diffuseColor.rgb *= (1.0 + 0.39 * trackPacked) * (1.0 - 0.59 * trackCleat - 0.26 * trackSpill);
       diffuseColor.rgb += vec3(0.008,0.006,0.003)*trackSpill;
       if (lunarTrackDebug) {
         vec3 heat = sampleLunarTrackDebug(lunarTrackWorld);
@@ -75,7 +75,16 @@ function applyTrackSurface(material, uniforms) {
       roughnessFactor = mix(roughnessFactor, 0.75, trackPacked * 0.61);
     `).replace("#include <normal_fragment_maps>", /* glsl */ `
       #include <normal_fragment_maps>
-      normal = normalize(mix(normal, nonPerturbedNormal, trackPacked * 0.56));
+      normal = normalize(mix(normal, nonPerturbedNormal, trackPacked * 0.62));
+      // Reuse the sparse packed atlas as a metric bump field without new texture fetches.
+      float trackRelief = 0.006 * trackSpill - 0.004 * trackPacked - 0.008 * trackCleat;
+      vec3 trackDx = dFdx(-vViewPosition);
+      vec3 trackDy = dFdy(-vViewPosition);
+      vec3 trackAcross = cross(trackDy, normal);
+      vec3 trackAlong = cross(normal, trackDx);
+      float trackDet = dot(trackDx, trackAcross);
+      vec3 trackSlope = dFdx(trackRelief) * trackAcross + dFdy(trackRelief) * trackAlong;
+      normal = normalize(max(0.000001, abs(trackDet)) * normal - sign(trackDet) * trackSlope);
     `);
   };
   material.customProgramCacheKey = () => previousKey + ":lunar-track-pages";
@@ -200,8 +209,8 @@ export function createLunarTracks(material, { extent = 28 } = {}) {
         const fullWidth = 1 - smooth(cross + edgeRoughness, 0.079, 0.113 + slip * 0.019);
         const foot = 1 - smooth(Math.abs(along), 0.043, 0.067);
         const packed = Math.round(255 * fullWidth * foot * pressure * (0.81 + 0.15 * grit));
-        const cleat = (1 - smooth(Math.abs(along - (cross - 0.048) * 0.40), 0.010, 0.029))
-          * fullWidth * pressure * (0.56 + grit * 0.35);
+        const cleat = (1 - smooth(Math.abs(along - (cross - 0.048) * 0.52), 0.009, 0.031))
+          * fullWidth * pressure * (0.78 + grit * 0.22);
         const looseEdge = Math.max(0, 1 - Math.abs(cross - 0.113 - slip * 0.019 + edgeRoughness) / 0.038);
         const spill = Math.round(255 * looseEdge * foot * pressure * (0.19 + grit * 0.27 + slip * 0.25));
         const impression = Math.round(255 * cleat * (1 - slip * 0.27));

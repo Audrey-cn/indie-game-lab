@@ -1,3 +1,4 @@
+import { surveyTicks } from "../rendering/lunar-field-optics.mjs";
 import * as THREE from "three";
 
 export const ARCADE_SECONDS = 60;
@@ -172,27 +173,14 @@ export function createArcadeSprint(scene, height) {
   group.visible = false;
   scene.add(group);
 
-  const ringMat = new THREE.MeshStandardMaterial({
-    color: 0x74ffd8, emissive: 0x74ffd8, emissiveIntensity: 3.1, roughness: 0.2, metalness: 0.1,
-  });
-  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(CAPTURE_RADIUS * 0.56, 0.055, 10, 36), ringMat);
-  outerRing.rotation.x = Math.PI / 2;
-  group.add(outerRing);
-
-  const coreMat = new THREE.MeshStandardMaterial({
-    color: 0xffd28a, emissive: 0xffb85c, emissiveIntensity: 3.4, roughness: 0.18, metalness: 0.15, flatShading: true,
-  });
-  const coreCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), coreMat);
-  coreCrystal.position.y = 0.88;
-  group.add(coreCrystal);
-
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0x74ffd8, transparent: true, opacity: 0.16, depthWrite: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
-  });
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 1.32, 6.2, 20, 1, true), beamMat);
-  beam.position.y = 3.1;
-  group.add(beam);
+  const outerRing = surveyTicks(CAPTURE_RADIUS*0.56,{count:18,span:0.13,color:0xb2bbaa});
+  outerRing.rotation.x = -Math.PI/2;
+  const coreMat = new THREE.MeshStandardMaterial({color:0xbb9f72,metalness:0.28,roughness:0.58,emissive:0x95754a,emissiveIntensity:0.17});
+  const coreCrystal = new THREE.Mesh(new THREE.CylinderGeometry(0.082,0.14,0.62,6),coreMat);
+  coreCrystal.position.y = 0.31;
+  const reflector = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.13,0.16),coreMat);
+  reflector.position.y = 0.66;
+  group.add(outerRing,coreCrystal,reflector);
 
   let active = false;
   let score = 0;
@@ -251,13 +239,7 @@ export function createArcadeSprint(scene, height) {
     nearMissCooldown = Math.max(0, nearMissCooldown - dt);
     hud.tick(dt, combo, comboTimer);
 
-    // Animate beacon ring and floating core
-    outerRing.rotation.z = visualTime * 1.4;
-    const pulse = 1 + 0.07 * Math.sin(visualTime * 6.5);
-    outerRing.scale.setScalar(pulse);
-    coreCrystal.rotation.y = visualTime * 2.2;
-    coreCrystal.position.y = 0.88 + 0.14 * Math.sin(visualTime * 3.8);
-    beamMat.opacity = 0.13 + 0.05 * Math.sin(visualTime * 5.2);
+    coreMat.emissiveIntensity = 0.16 + 0.06*Math.sin(visualTime*3.8);
 
     // Patrol Near-Miss Bonus when boosting right past the scout drone!
     if (callbacks?.hazard && state.boosting && nearMissCooldown === 0 && state.cooldown <= 0) {

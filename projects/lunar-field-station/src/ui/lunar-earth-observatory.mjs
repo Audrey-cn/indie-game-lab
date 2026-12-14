@@ -1,3 +1,5 @@
+import { surveyTicks } from "../rendering/lunar-field-optics.mjs";
+import { softBeam } from "../world/lunar-hero-assets.mjs";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -109,46 +111,38 @@ export function installEarthTelescope(scene, height, direction) {
     parent.add(mesh);
   }
 
-  // Subtle Easter-Egg guidance beacon: soft glowing ground aperture ring + floating optical prism above telescope.
-  const ringMat = new THREE.MeshBasicMaterial({
-    color: 0x74ffd8, transparent: true, opacity: 0.42, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const beaconRing = new THREE.Mesh(new THREE.RingGeometry(0.74, 0.86, 36), ringMat);
-  beaconRing.rotation.x = -Math.PI / 2;
-  beaconRing.position.y = 0.05;
-  assembly.add(beaconRing);
-
-  const prismMat = new THREE.MeshBasicMaterial({
-    color: 0xffd778, transparent: true, opacity: 0.78,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const prism = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), prismMat);
-  prism.position.y = 1.72;
-  assembly.add(prism);
-
-  const rayMat = new THREE.MeshBasicMaterial({
-    color: 0x8cf4ff, transparent: true, opacity: 0.14, side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const rayTube = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.13, 2.2, 12, 1, true), rayMat);
-  rayTube.position.y = 1.45;
+  // Painted survey ticks and short reflector stakes replace the old selection
+  // halo and floating pickup icon. They are only visual, not colliders.
+  const marks = surveyTicks(0.84, { count:24, span:0.063, opacity:0.56 });
+  marks.rotation.x = -Math.PI / 2;
+  marks.position.y = 0.051;
+  assembly.add(marks);
+  const stakeFoot = new THREE.CylinderGeometry(0.052,0.065,0.036,6);
+  const stakeTop = new THREE.BoxGeometry(0.042,0.10,0.035);
+  const reflector = new THREE.MeshStandardMaterial({ color:0xc9ad82, roughness:0.52, metalness:0.24, emissive:0xbdb5a1, emissiveIntensity:0.09 });
+  const mount = new THREE.MeshStandardMaterial({color:0x666a69,roughness:0.81,metalness:0.37});
+  for (const u of [-0.61,0.61]) {
+    const localY = height(x+u,z+0.46)-ground;
+    const base = new THREE.Mesh(stakeFoot,mount);
+    base.position.set(u,localY+0.017,0.46);
+    const head = new THREE.Mesh(stakeTop,reflector);
+    head.position.set(u,localY+0.082,0.46);
+    assembly.add(base,head);
+  }
+  const rayMat = softBeam(new THREE.Color().setRGB(0.42,0.59,0.67),true);
+  const rayGeo = new THREE.CylinderGeometry(0.061,0.015,1.6,14,1,true).translate(0,0.8,0);
+  const rayTube = new THREE.Mesh(rayGeo,rayMat);
+  rayTube.position.y = 0.76;
   body.add(rayTube);
 
   scene.add(assembly);
   return {
     x, z, radius: 0.58,
     update(time, photographed = false) {
-      const pulse = 0.5 + 0.5 * Math.sin(time * 2.8);
-      beaconRing.scale.setScalar(0.94 + pulse * 0.14);
-      ringMat.opacity = photographed ? 0.16 : (0.28 + pulse * 0.24);
-      prism.visible = !photographed;
-      if (!photographed) {
-        prism.position.y = 1.70 + Math.sin(time * 2.4) * 0.12;
-        prism.rotation.y = time * 1.4;
-        prismMat.opacity = 0.62 + pulse * 0.30;
-      }
-      rayMat.opacity = photographed ? 0.06 : (0.09 + pulse * 0.08);
+      rayTube.visible = !photographed;
+      rayMat.uniforms.pulseTime.value = time;
+      rayMat.uniforms.gain.value = photographed ? 0 : 0.23;
+
     },
   };
 }

@@ -53,7 +53,7 @@ const touchManual = {
   build: ["完整任务先带两份晶样和两份勘测记录回着陆区。停车后轻点制造。到施工点先点预览地基，再点安装。点交互键校准观测站。太阳能补给站建成后，停车即可补电。",
     "Return two samples and two field readings to the landing zone. Tap Fabricate at the workshop. At a site, tap Preview site, then Install. Tap Calibrate at the survey station. Park near the solar station to recharge."],
   earth: ["前往雷达浅紫色菱形标出的观测台。停稳后轻点观测地球，双指捏合变焦，两侧箭头切换波段与地球全景。拍摄后可查看分析并下载照片。",
-    "Follow the lilac diamond to the Earth observatory. Stop and tap Observe Earth. Pinch to zoom and use the arrows to change mode. After a capture, review and download the image."],
+    "Follow the Earth observatory reading on the radar. Stop and tap Observe Earth. Pinch to zoom and use the arrows to change mode. After a capture, review and download the image."],
 };
 
 export function createOnboarding(isTouch, t = zh => zh, restoreStatic = () => {}) {

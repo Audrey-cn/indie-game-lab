@@ -1,3 +1,4 @@
+import terminalCSS from "../ui/lunar-terminal.css";
 import { installRegolithOptics, LUNAR_LENS } from "../rendering/lunar-cinematic.mjs";
 import * as THREE from "three";
 import { earthDirection, LUNAR_SUN_OFFSET } from "../rendering/three-visuals.mjs";
@@ -61,6 +62,10 @@ function bootStep(value, label) {
   bootStatus.textContent = label;
   return new Promise(resolve => setTimeout(resolve, 0));
 }
+
+const terminalStyle = document.createElement("style");
+terminalStyle.textContent = terminalCSS;
+document.head.append(terminalStyle);
 
 async function enterLunarStation() {
   await bootStep(8, t("检查图形环境", "Checking graphics"));
@@ -1420,7 +1425,7 @@ function updateRover(dt, controls) {
     tireContacts[index].mesh.material.opacity = contacting ? 0.4 + acousticWheel.load * 0.52 : 0;
     layContactPatch(tireContacts[index], contact.x, contact.z, cosine, sine);
   }
-  updateSuspension?.(state.wheelLoad);
+  updateSuspension?.(state.wheelLoad, dt, state.speed, controls.brake, state.phase === "playing" && !state.scanHold && !state.buildHold && !cargo);
   const target = state.scanHold && !cargo ? crystalMeshes[state.scanIndex]?.boreSurface : null;
   if (!construction.update(state.buildStage, state.buildProgress)) {
     updateSampler?.(dt, { active: Boolean(target), progress: state.scanProgress, target,
@@ -1843,8 +1848,8 @@ renderer.setAnimationLoop((now) => {
     const activeBite = scanning && bitEngaged;
     bore.update(dt);
     indicator.material = recovered ? amber : scanning ? ice : slateMetal;
-    gleam.intensity = activeBite ? 1.85 + Math.sin(visualTime * 28.0) * 0.45 : scanning ? 0.95 + Math.sin(visualTime * 6.0) * 0.14 : 0;
-    patchMaterial.opacity = recovered ? 0.095 : scanning ? 0.22 : 0.135;
+    gleam.intensity = activeBite ? 0.51 + Math.sin(visualTime * 28.0) * 0.15 : scanning ? 0.22 : 0;
+    patchMaterial.opacity = recovered ? 0.009 : scanning ? 0.042 : 0.019;
     if (specimen) {
       if (activeBite) {
         const amp = state.scanMode === "rapid" ? 0.006 : 0.0038;
@@ -1854,7 +1859,7 @@ renderer.setAnimationLoop((now) => {
       }
     }
     if (mineral) {
-      mineral.emissiveIntensity = activeBite ? 0.65 + 0.28 * Math.sin(visualTime * 24) : scanning ? 0.34 : 0.18;
+      mineral.emissiveIntensity = activeBite ? 0.22 + 0.11 * Math.sin(visualTime * 24) : scanning ? 0.11 : 0.045;
     }
   }
   const returning = state.returnEligible || readyToUpload(state);

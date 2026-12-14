@@ -1,6 +1,8 @@
+import { groundDustFan, surveyTicks } from "../rendering/lunar-field-optics.mjs";
+import { createCaptionMux } from "../ui/lunar-terminal.mjs";
 import * as THREE from "three";
 import { goldBlanket } from "../rendering/lunar-trim-sheet.mjs";
-import { dressLaunchSite, serviceSkin, softBeam, landingPowderMask } from "../world/lunar-hero-assets.mjs";
+import { dressLaunchSite, serviceSkin, softBeam } from "../world/lunar-hero-assets.mjs";
 
 const TAU = Math.PI * 2;
 const HALF_PI = Math.PI * 0.5;
@@ -506,19 +508,16 @@ export function createCampaignPlus({
   // 1A. Relay Laser Power Tether — Anchored EXACTLY from Relay Dish (ry + 1.48) to Base Receiver Mast (dataDestination)!
   const tetherGroup = new THREE.Group();
   tetherGroup.visible = false;
-  const tetherMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.45, 2.8, 2.6),
-    toneMapped: false, transparent: true, opacity: 0.78,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  });
+  const tetherMat = softBeam(new THREE.Color().setRGB(0.39, 0.66, 0.76), true);
+  tetherMat.uniforms.gain.value = 0.32;
   const tetherBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 1, 8, 1, true), tetherMat);
   const relaySkyBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.14, 42, 10, 1, true), tetherMat);
-  const nodeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.2, 3.2, 3.0), toneMapped: false });
+  const nodeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.53, 0.75, 0.79), toneMapped: false });
   const startCouplerNode = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), nodeMat);
   const endCouplerNode = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), nodeMat);
   const pulseOrbs = Array.from({ length: 4 }, () => new THREE.Mesh(
-    new THREE.SphereGeometry(0.13, 10, 8),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.8, 2.2, 0.65), toneMapped: false }),
+    new THREE.SphereGeometry(0.034, 8, 6),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.79, 0.60, 0.34), toneMapped: false }),
   ));
   tetherGroup.add(tetherBeam, relaySkyBeam, startCouplerNode, endCouplerNode, ...pulseOrbs);
   group.add(tetherGroup);
@@ -555,8 +554,8 @@ export function createCampaignPlus({
         float gridX = smoothstep(0.90, 0.99, abs(sin(vUv.x * 62.83 + uTime * 0.4)));
         float gridY = smoothstep(0.90, 0.99, abs(sin(vUv.y * 31.41 - uTime * 0.8)));
         float pulse = 0.55 + 0.45 * sin(uTime * 3.0 - vUv.y * 10.0);
-        vec3 baseCol = mix(vec3(0.28, 0.95, 0.92), vec3(1.0, 0.82, 0.35), uFlare * 0.65);
-        float alpha = (fres * 0.58 + max(gridX, gridY) * 0.24) * (0.65 + 0.35 * pulse);
+        vec3 baseCol = mix(vec3(0.43, 0.61, 0.70), vec3(0.89, 0.70, 0.47), uFlare * 0.51);
+        float alpha = (fres * 0.094 + max(gridX, gridY) * 0.018) * (0.70 + 0.30 * pulse);
         gl_FragColor = vec4(baseCol * (1.2 + uFlare * 0.8), clamp(alpha, 0.0, 0.82));
       }
     `,
@@ -564,13 +563,7 @@ export function createCampaignPlus({
   const obsDomeGroup = new THREE.Group();
   obsDomeGroup.visible = false;
   const obsDomeMesh = new THREE.Mesh(new THREE.SphereGeometry(11.2, 28, 18, 0, TAU, 0, HALF_PI), domeMat);
-  const obsGroundRing = new THREE.Mesh(
-    new THREE.RingGeometry(10.85, 11.35, 48),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(0.55, 2.6, 2.4), toneMapped: false,
-      transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }),
-  );
+  const obsGroundRing = surveyTicks(11.2, { count:40, span:0.24, color:0xa5aaa7, opacity:0.61 });
   obsGroundRing.rotation.x = -HALF_PI;
   obsGroundRing.position.y = 0.08;
   obsDomeGroup.add(obsDomeMesh, obsGroundRing);
@@ -579,12 +572,9 @@ export function createCampaignPlus({
   // 1C. Solar Charging Speedway
   const solarConduitGroup = new THREE.Group();
   solarConduitGroup.visible = false;
-  const chevronMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.65, 2.9, 2.2), toneMapped: false,
-    transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
   const solarChevrons = Array.from({ length: 7 }, () => {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.78, 3), chevronMat);
+    const geo = new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute([-0.14,0,0, 0.14,0,0, 0,0,0, 0,0.25,0],3));
+    const m = new THREE.LineSegments(geo,new THREE.LineBasicMaterial({color:0xb1b6a5,transparent:true,opacity:0.64,depthWrite:false}));
     m.rotation.x = -HALF_PI;
     solarConduitGroup.add(m);
     return m;
@@ -594,11 +584,8 @@ export function createCampaignPlus({
   // =========================================================================
   // 2. [Q] GEOLOGICAL SONAR RING + 3 HIDDEN EXPEDITION RELICS
   // =========================================================================
-  const sonarRingMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.45, 3.0, 2.8), toneMapped: false,
-    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const sonarRing = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.0, 64), sonarRingMat);
+  const sonarRing = surveyTicks(1,{count:32,span:0.11,color:0xa4bac0,opacity:0});
+  const sonarRingMat = sonarRing.material;
   sonarRing.rotation.x = -HALF_PI;
   sonarRing.visible = false;
   group.add(sonarRing);
@@ -608,10 +595,7 @@ export function createCampaignPlus({
   const goldFoilMat = goldBlanket();
   const aeroOrangeMat = new THREE.MeshStandardMaterial({ color: 0xd95b2b, metalness: 0.35, roughness: 0.38 });
   const bodyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe8eef3, metalness: 0.32, roughness: 0.26 });
-  const relicBeaconMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.8, 2.0, 0.55), toneMapped: false,
-    transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
+  const relicBeaconMat = new THREE.MeshStandardMaterial({color:0xbb9c67, roughness:0.46, metalness:0.28, emissive:0x614523, emissiveIntensity:0.18});
 
   const relics = RELIC_DEFS.map(def => {
     const g = new THREE.Group();
@@ -623,10 +607,10 @@ export function createCampaignPlus({
     const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.10, 0.22, 12), metalBodyMat);
     dish.position.set(0.15, 0.68, 0);
     dish.rotation.z = -0.35;
-    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.22, 14, 10, 1, true), relicBeaconMat);
-    beacon.position.y = 7.2;
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.25, 0.06), relicBeaconMat);
+    beacon.position.set(-0.28, 0.61, 0.28);
     beacon.visible = false;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.65, 28), relicBeaconMat);
+    const ring = surveyTicks(1.61,{count:24,span:0.12,color:0xc1a274,opacity:0.58});
     ring.rotation.x = -HALF_PI;
     ring.position.y = 0.12;
     ring.visible = false;
@@ -644,24 +628,12 @@ export function createCampaignPlus({
     new THREE.DodecahedronGeometry(0.52, 0),
     new THREE.MeshStandardMaterial({ color: 0x3b2820, emissive: 0xff621a, emissiveIntensity: 2.2, roughness: 0.45, metalness: 0.5 }),
   );
-  const meteorTail = new THREE.Mesh(
-    new THREE.ConeGeometry(0.42, 4.8, 10, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(3.6, 1.5, 0.45), toneMapped: false,
-      transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }),
-  );
+  const meteorTail = new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.32,4.3,14,1,true),softBeam(new THREE.Color().setRGB(1.21,0.65,0.27)));
   meteorTail.position.y = 2.4;
   meteorGroup.add(meteorRock, meteorTail);
   group.add(meteorGroup);
 
-  const meteorWarnRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.6, 2.1, 32),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(3.4, 0.75, 0.35), toneMapped: false,
-      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }),
-  );
+  const meteorWarnRing = surveyTicks(2.1,{count:20,span:0.16,color:0xe3a086,opacity:0.72});
   meteorWarnRing.rotation.x = -HALF_PI;
   meteorWarnRing.visible = false;
   group.add(meteorWarnRing);
@@ -669,17 +641,11 @@ export function createCampaignPlus({
   const heliumCoreGroup = new THREE.Group();
   heliumCoreGroup.visible = false;
   const heliumCrystal = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.55, 0),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.75, 3.2, 2.8), toneMapped: false }),
+    new THREE.DodecahedronGeometry(0.33, 0),
+    new THREE.MeshStandardMaterial({color:0x89a5a1,roughness:0.36,metalness:0.26}),
   );
-  heliumCrystal.position.y = 0.75;
-  const heliumRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.1, 1.45, 28),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(0.65, 3.0, 2.8), toneMapped: false,
-      transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }),
-  );
+  heliumCrystal.position.y = 0.31;
+  const heliumRing = surveyTicks(1.4,{count:16,span:0.09,opacity:0.47});
   heliumRing.rotation.x = -HALF_PI;
   heliumRing.position.y = 0.12;
   heliumCoreGroup.add(heliumCrystal, heliumRing);
@@ -760,37 +726,22 @@ export function createCampaignPlus({
   noseTip.position.y = 6.18;
   rocketVessel.add(interstage, upperCabin, cockpitViewport, noseFairing, noseTip);
 
-  // Multi-Layer Volumetric Exhaust Plume (White-Hot Core + Cyan Mach Diamond + Golden Outer Cone)
+  // A narrow hot spine inside an expanding, feathered vacuum plume.
   const rocketPlumeGroup = new THREE.Group();
   rocketPlumeGroup.visible = false;
-  const outerPlumeMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(3.6, 1.85, 0.55), toneMapped: false,
-    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const outerPlume = new THREE.Mesh(new THREE.ConeGeometry(0.82, 6.4, 16), outerPlumeMat);
-  outerPlume.rotation.x = Math.PI;
+  const outerPlumeMat = softBeam(new THREE.Color().setRGB(1.38, 0.83, 0.52));
+  const outerPlume = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.94, 6.4, 20, 1, true), outerPlumeMat);
   outerPlume.position.y = -3.1;
-  const innerCoreMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.4, 3.4, 3.8), toneMapped: false,
-    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const innerCore = new THREE.Mesh(new THREE.ConeGeometry(0.42, 3.8, 14), innerCoreMat);
-  innerCore.rotation.x = Math.PI;
+  const innerCoreMat = softBeam(new THREE.Color().setRGB(1.88, 1.56, 1.24));
+  const innerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.29, 3.8, 16, 1, true), innerCoreMat);
   innerCore.position.y = -1.85;
   rocketPlumeGroup.add(outerPlume, innerCore);
   rocketVessel.add(rocketPlumeGroup);
   rocketPadGroup.add(rocketVessel);
 
-  // Expanding Lunar Blast Dust Ring + Cryogenic Vent Steam Puffs (14 billowing puffs!)
-  const blastDustMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.6, 2.0, 1.25), toneMapped: false,
-    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const blastDustRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 2.2, 36), blastDustMat);
-  blastDustRing.rotation.x = -HALF_PI;
-  blastDustRing.position.y = 0.22;
-  blastDustRing.visible = false;
-  rocketPadGroup.add(blastDustRing);
+  const blastDust = groundDustFan({count:124,spread:1.42});
+  blastDust.mesh.position.y = 0.058;
+  rocketPadGroup.add(blastDust.mesh);
 
   const steamGeo = new THREE.DodecahedronGeometry(0.32, 0);
   const steamMat = new THREE.MeshBasicMaterial({ color: 0xdceeff, transparent: true, opacity: 0.52, depthWrite: false });
@@ -804,16 +755,9 @@ export function createCampaignPlus({
   group.add(rocketPadGroup);
 
   // =========================================================================
-  // 5. ORBITAL DROP-IN INTRO VFX (Downward Retro-Plumes + Touchdown Dust Ring)
-  // =========================================================================
-  const dropDustMat = new THREE.MeshBasicMaterial({
-    color: 0xc9bdae, alphaMap: landingPowderMask(), toneMapped: false,
-    transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const dropDustRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 1.35, 36), dropDustMat);
-  dropDustRing.rotation.x = -HALF_PI;
-  dropDustRing.visible = false;
-  group.add(dropDustRing);
+  // 5. DESCENT: sparse ballistic ejecta and optically thin retro engines.
+  const dropDust = groundDustFan({count:96,spread:1.05});
+  group.add(dropDust.mesh);
 
   const retroMat = softBeam(new THREE.Color().setRGB(0.71, 1.26, 1.63));
   const retroPlumes = new THREE.Group();
@@ -884,6 +828,8 @@ export function createCampaignPlus({
   const earthPillEl = hud.querySelector("#camp-earth-pill");
   const cineTitleEl = cineBars.querySelector("#camp-cine-title");
   const cineSubEl = cineBars.querySelector("#camp-cine-sub");
+  const selectCaption = createCaptionMux(document.body, radioCard, cineBars);
+  selectCaption(false, false);
 
   // =========================================================================
   // 7. STATE & CINEMATIC DIRECTOR
@@ -912,7 +858,7 @@ export function createCampaignPlus({
       t("林指挥官 // 地球光学观测彩蛋", "CMDR. LIN // EARTH TELESCOPE EASTER EGG"),
       earthArchived
         ? t("「地球观测档案已永久保存在你的任务日志中，随时可以再回望远镜欣赏实时云层流转！」", "\"Your Earth photo archive is saved! Visit the telescope north of the pad anytime to watch the live cloud bands.\"")
-        : t("「着陆坪北侧约 9 米处（发光金青色棱镜标记）架设着地球光学望远镜——驶近停稳按 [E] 即可进入取景器拍摄地出彩蛋照！」", "\"An optical telescope stands ~9m north of the Landing Pad (marked by the glowing prism) — pull up and press [E] to photograph Earth!\""),
+        : t("「着陆坪北侧约 9 米处（钛灰反光标桩）架设着地球光学望远镜——驶近停稳按 [E] 即可进入取景器拍摄地出彩蛋照！」", "\"An optical telescope stands ~9m north of the Landing Pad (marked by the reflective survey stakes) — pull up and press [E] to photograph Earth!\""),
       6.2,
     );
   });
@@ -949,9 +895,8 @@ export function createCampaignPlus({
     if (qaMode) return;
     radioSpeakerEl.textContent = speaker;
     radioBodyEl.textContent = body;
-    radioCard.dataset.show = "true";
-    document.body.dataset.campRadio = "true";
     radioTimer = dur;
+    selectCaption(true, Boolean(cine));
   }
 
   function startCloseUp({ kind, title, sub, target, dur = 2.3, radius = 6.2, lift = 2.6, angleStart = 0.4, angleSpan = 1.2, onDone = null }) {
@@ -962,8 +907,7 @@ export function createCampaignPlus({
     cine = { kind, elapsed: 0, dur, target: target.clone(), radius, lift, angleStart, angleSpan, onDone };
     cineTitleEl.textContent = title;
     cineSubEl.textContent = sub;
-    cineBars.dataset.active = "true";
-    document.body.dataset.campCine = "true";
+    selectCaption(radioTimer > 0, true);
   }
 
   function emitSteamPuff(origin) {
@@ -988,7 +932,7 @@ export function createCampaignPlus({
     sonarRing.position.set(roverPos.x, height(roverPos.x, roverPos.z) + 0.18, roverPos.z);
     sonarRing.scale.setScalar(1);
     sonarRing.visible = true;
-    sonarRingMat.opacity = 0.92;
+    sonarRingMat.opacity = 0.66;
     playSonarSfx();
     onJuice?.({ crit: false, tier: 1 });
     return true;
@@ -1081,8 +1025,6 @@ export function createCampaignPlus({
     group.visible = enableCampaign;
     hud.hidden = !enableCampaign || qaMode;
     document.body.dataset.campPlus = String(enableCampaign && !qaMode);
-    document.body.dataset.campRadio = "false";
-    document.body.dataset.campCine = "false";
     sonarTimer = 0;
     sonarCooldown = 0;
     sonarRing.visible = false;
@@ -1095,11 +1037,10 @@ export function createCampaignPlus({
       earthPillEl.textContent = t("🌍 彩蛋：拍摄地球", "🌍 EASTER EGG: EARTH");
     }
     radioTimer = 0;
-    radioCard.dataset.show = "false";
     crisisEl.dataset.show = "false";
     flareVignette.style.opacity = "0";
     cine = null;
-    cineBars.dataset.active = "false";
+    selectCaption(false, false);
     shieldEnergy = 100;
     shieldRecharging = false;
     prevHits = 0;
@@ -1123,12 +1064,12 @@ export function createCampaignPlus({
     rocketDoneCalled = false;
     rocketVessel.position.y = 0.42;
     rocketPlumeGroup.visible = false;
-    blastDustRing.visible = false;
+    blastDust.mesh.visible = false;
     upperArmPivot.rotation.z = 0;
     lowerArmPivot.rotation.z = 0;
     steamPuffs.length = 0;
     steamMesh.count = 0;
-    dropDustRing.visible = false;
+    dropDust.mesh.visible = false;
     retroPlumes.visible = false;
     dropIntroActive = enableCampaign && !qaMode;
     dropIntroElapsed = 0;
@@ -1159,7 +1100,7 @@ export function createCampaignPlus({
           dropIntroActive = false;
           dropLiftOffset = 0;
           retroPlumes.visible = false;
-          dropDustRing.visible = false;
+          dropDust.mesh.visible = false;
           showRadio(
             t("林指挥官 // 轨道空间站 SELENE-HQ", "CMDR. LIN // SELENE-HQ"),
             t("「着陆平稳！7 号车，按 [Q] 可发射地质声呐搜寻 3 处前代科考遗迹，进安全护盾可恢复车载护盾能量。」", "\"Clean touchdown! Rover-07, press [Q] for Geological Sonar to find 3 lost relics, and shelter inside domes to recharge your Shield.\""),
@@ -1193,12 +1134,11 @@ export function createCampaignPlus({
         retroPlumes.position.copy(roverRig.rover.position);
         retroPlumes.quaternion.copy(roverRig.rover.quaternion);
         retroPlumes.scale.set(1, 0.85 + 0.25 * Math.sin(visualTime * 48), 1);
-        dropDustRing.visible = descentP > 0.35;
-        if (dropDustRing.visible) {
+        dropDust.mesh.visible = descentP > 0.35;
+        if (dropDust.mesh.visible) {
           const dp = (descentP - 0.35) / 0.65;
-          dropDustRing.position.set(roverPos.x, height(roverPos.x, roverPos.z) + 0.12, roverPos.z);
-          dropDustRing.scale.setScalar(0.8 + dp * 2.6);
-          dropDustMat.opacity = (1 - dp * 0.4) * 0.65;
+          dropDust.mesh.position.set(roverPos.x, height(roverPos.x, roverPos.z) + 0.12, roverPos.z);
+          dropDust.update(dp * 0.67, (1 - dp * 0.33) * 0.79);
         }
       } else {
         retroPlumes.visible = false;
@@ -1208,9 +1148,8 @@ export function createCampaignPlus({
           onJuice?.({ crit: false, tier: 2 });
         }
         const fade = Math.max(0, 1 - (dropIntroElapsed - 1.65) / 0.65);
-        dropDustRing.scale.setScalar(3.4 + (1 - fade) * 1.8);
-        dropDustMat.opacity = fade * 0.55;
-        if (fade <= 0) dropDustRing.visible = false;
+        dropDust.update(0.67+(1-fade)*0.48, fade * 0.66);
+        if (fade <= 0) dropDust.mesh.visible = false;
       }
       if (cine && cine.kind === "drop") {
         cine.target.set(roverPos.x, roverRig.rover.position.y + 0.65, roverPos.z);
@@ -1373,7 +1312,7 @@ export function createCampaignPlus({
       const p = 1 - sonarTimer / 1.85;
       const curRadius = 1.0 + p * 56.0;
       sonarRing.scale.setScalar(curRadius);
-      sonarRingMat.opacity = (1 - p) * 0.88;
+      sonarRingMat.opacity = (1 - p) * 0.55;
       for (const r of relics) {
         if (!r.revealed && !r.collected) {
           const d = Math.hypot(r.x - sonarRing.position.x, r.z - sonarRing.position.z);
@@ -1540,7 +1479,7 @@ export function createCampaignPlus({
       } else if (meteorState === "core") {
         meteorTimer = Math.max(0, meteorTimer - dt);
         heliumCrystal.rotation.y = visualTime * 2.8;
-        heliumCrystal.position.y = 0.75 + Math.sin(visualTime * 4) * 0.14;
+        heliumCrystal.position.y = 0.31;
         heliumRing.rotation.z = -visualTime * 1.8;
         if (Math.hypot(roverPos.x - meteorPos.x, roverPos.z - meteorPos.z) < 2.85) {
           heliumCoreGroup.visible = false;
@@ -1565,11 +1504,10 @@ export function createCampaignPlus({
     }
 
     // 5. Radio Comms Auto-Hide
-    if (radioTimer > 0) {
+    if (radioTimer > 0 && !cine) {
       radioTimer = Math.max(0, radioTimer - rawDt);
       if (radioTimer === 0) {
-        radioCard.dataset.show = "false";
-        document.body.dataset.campRadio = "false";
+        selectCaption(false, false);
       }
     }
 
@@ -1582,8 +1520,8 @@ export function createCampaignPlus({
       lowerArmPivot.rotation.z = armP * 1.05;
       rocketPlumeGroup.visible = true;
       const ignRamp = THREE.MathUtils.clamp(rocketElapsed / 0.65, 0, 1);
-      outerPlumeMat.opacity = ignRamp * 0.92;
-      innerCoreMat.opacity = ignRamp * 0.98;
+      outerPlumeMat.uniforms.gain.value = ignRamp * 0.68;
+      innerCoreMat.uniforms.gain.value = ignRamp * 0.78;
       rocketPlumeGroup.scale.set(
         0.92 + 0.16 * Math.sin(visualTime * 46),
         0.75 + Math.min(1.85, rocketElapsed * 0.72),
@@ -1592,11 +1530,10 @@ export function createCampaignPlus({
       if (rocketElapsed < 2.2 && Math.random() < 0.65) {
         emitSteamPuff(rocketPadGroup.position);
       }
-      blastDustRing.visible = rocketElapsed < 3.0;
-      if (blastDustRing.visible) {
+      blastDust.mesh.visible = rocketElapsed < 3.0;
+      if (blastDust.mesh.visible) {
         const dp = rocketElapsed / 3.0;
-        blastDustRing.scale.setScalar(1.0 + dp * 7.5);
-        blastDustMat.opacity = (1 - dp) * 0.72;
+        blastDust.update(dp*1.25,(1-dp)*0.78);
       }
       if (rocketElapsed > 0.95) {
         const liftT = rocketElapsed - 0.95;
@@ -1637,8 +1574,7 @@ export function createCampaignPlus({
       if (cine.elapsed >= cine.dur) {
         const cb = cine.onDone;
         cine = null;
-        cineBars.dataset.active = "false";
-        document.body.dataset.campCine = "false";
+        selectCaption(radioTimer > 0, false);
         cb?.();
       }
     }

@@ -25,6 +25,24 @@ function noise(x, y, seed) {
     mix(random(ix, iy + 1, seed), random(ix + 1, iy + 1, seed), u), v);
 }
 
+// Pack grazes into the existing gray dust atlas. G - R isolates scratches,
+// keeping the static panels and moving hardware on the same two texture taps.
+export function scoreRoverAlloy(context, width, height, rng) {
+  context.save();
+  context.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 104; i++) {
+    const x = rng() * width, y = rng() * height;
+    const length = 2 + 16 * rng() ** 2;
+    context.strokeStyle = `rgba(0,255,0,${0.22 + 0.52 * rng()})`;
+    context.lineWidth = 0.43 + 0.66 * rng();
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(x + length, y + (rng() - 0.5) * length * 0.6);
+    context.stroke();
+  }
+  context.restore();
+}
+
 function stampScratches(seed) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;

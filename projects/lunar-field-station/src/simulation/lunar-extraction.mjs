@@ -1,3 +1,5 @@
+import { ballisticHeight, groundDustFan, surveyTicks } from "../rendering/lunar-field-optics.mjs";
+import { softBeam } from "../world/lunar-hero-assets.mjs";
 import * as THREE from "three";
 import { makeMineralStyle } from "../world/lunar-mineral-styles.mjs";
 import { hash } from "../world/lunar-world.mjs";
@@ -786,11 +788,8 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   group.visible = false;
   scene.add(group);
 
-  // Glowing Extraction Landing Pad Ring
-  const extractRingMat = new THREE.MeshStandardMaterial({
-    color: 0x74ffd8, emissive: 0x74ffd8, emissiveIntensity: 2.6, roughness: 0.25, metalness: 0.1,
-  });
-  const extractRing = new THREE.Mesh(new THREE.TorusGeometry(EXTRACT_RADIUS * 0.88, 0.048, 8, 42), extractRingMat);
+  // Static extraction graduations; the route radius and logic are unchanged.
+  const extractRing = surveyTicks(EXTRACT_RADIUS * 0.88,{count:24,span:0.16,color:0xb2bbb0});
   extractRing.rotation.x = Math.PI / 2;
   extractRing.position.set(0, height(0, 0) + 0.08, 0);
   extractRing.visible = false;
@@ -798,7 +797,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
 
   // Flying magnetized shards absorbed into rover on harvest / crate open / fever gate
   const shardGeo = new THREE.OctahedronGeometry(0.08, 0);
-  const shardMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const shardMat = new THREE.MeshBasicMaterial({ color: 0xaaa49a, toneMapped: true });
   const flyingShards = new THREE.InstancedMesh(shardGeo, shardMat, 48);
   flyingShards.count = 0;
   flyingShards.frustumCulled = false;
@@ -807,69 +806,49 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   const shardPose = new THREE.Object3D();
   const shardColor = new THREE.Color();
 
-  // 3D Expanding Ground Shockwave Rings on Crit Shatter / Jackpot / Fever Gate!
-  const shockRingGeo = new THREE.RingGeometry(0.55, 0.88, 36);
-  const shockRings = Array.from({ length: 4 }, () => {
-    const m = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(2.8, 1.95, 0.55), toneMapped: false, transparent: true, opacity: 0,
-      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(shockRingGeo, m);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.visible = false;
-    group.add(mesh);
-    return { mesh, mat: m, t: 1, dur: 0.55, maxScale: 4.8 };
+  // Bounded particle bursts reuse a fixed pool; no spreading shockwave disc.
+  const shockRings = Array.from({length:4},()=>{
+    const fan=groundDustFan({count:36,spread:0.42});
+    group.add(fan.mesh);
+    return {mesh:fan.mesh,update:fan.update,t:1,dur:0.55,maxScale:4.8};
   });
   let nextShockIdx = 0;
   function spawnShockwave(pos, colorHex = 0xffd275, maxScale = 4.6) {
     const r = shockRings[nextShockIdx++ % shockRings.length];
     r.mesh.position.set(pos.x, pos.y + 0.14, pos.z);
-    r.mat.color.setHex(colorHex).multiplyScalar(2.6);
+    r.update(0,0.0);
     r.t = 0;
     r.dur = 0.52;
     r.maxScale = maxScale;
     r.mesh.visible = true;
   }
 
-  // 3D-Projected Floating Crit / Stunt Numbers Overlay
+  // Keep reward feedback legible in one HUD readout, never floated over a mesh.
   const floatLayer = document.createElement("div");
   floatLayer.id = "ext-float-layer";
+  floatLayer.hidden = true;
   document.body.append(floatLayer);
   const floatingNums = [];
-  const floatProj = new THREE.Vector3();
-  function spawnFloatingNumber(worldPos, text, color = "#ffd788", big = false) {
+  function spawnFloatingNumber(_worldPos, text, _color, big = false) {
+    clearFloatingNumbers();
     const el = document.createElement("div");
     el.className = "ext-float-num";
     el.textContent = text;
-    el.style.color = color;
-    el.style.fontSize = big ? "22px" : "15px";
     floatLayer.append(el);
-    floatingNums.push({
-      el,
-      pos: worldPos.clone().add(new THREE.Vector3(0, 1.15, 0)),
-      t: 0,
-      dur: big ? 1.15 : 0.85,
-      big,
-    });
-    if (floatingNums.length > 14) {
-      const old = floatingNums.shift();
-      old.el.remove();
-    }
+    floatLayer.hidden = false;
+    floatingNums.push({el,t:0,dur:big?1.7:1.1});
   }
   function clearFloatingNumbers() {
     while (floatingNums.length) floatingNums.pop().el.remove();
+    floatLayer.hidden = true;
   }
 
   // Reusable 3D procedural pool: 10 Multi-Spire Faceted Hexagonal Crystal Clusters (reusing lunar-mineral-styles!)
   const mineralArchetypes = [0, 2, 1].map(idx => makeMineralStyle(idx, hash));
   const collarRockGeo = new THREE.DodecahedronGeometry(0.11, 0);
   const collarRockMat = new THREE.MeshStandardMaterial({ color: 0x5c5852, roughness: 0.93, metalness: 0.03, flatShading: true });
-  const haloGeo = new THREE.TorusGeometry(1.12, 0.038, 8, 28);
-  const beamGeo = new THREE.CylinderGeometry(0.09, 0.16, 7.5, 10, 1, true);
-  const jackpotBeamMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.6, 1.9, 0.5), toneMapped: false, transparent: true, opacity: 0.28,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
+  const surveyStakeGeo = new THREE.BoxGeometry(0.086,0.20,0.061);
+  const assayLabelMat = new THREE.MeshStandardMaterial({color:0xb3a38b,metalness:0.31,roughness:0.56,emissive:0xc4a26f,emissiveIntensity:0.1});
   const TIER_TEMPLATE = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
   const nodes = TIER_TEMPLATE.map((tier, index) => {
     const tierInfo = TIERS[tier];
@@ -877,7 +856,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     const nodeGroup = new THREE.Group();
     const core = new THREE.Group();
     const mat = new THREE.MeshPhysicalMaterial({
-      color: tierInfo.color, emissive: tierInfo.color, emissiveIntensity: tier === 3 ? 0.55 : tier === 2 ? 0.42 : 0.32,
+      color: tierInfo.color, emissive: tierInfo.color, emissiveIntensity: tier === 3 ? 0.15 : tier === 2 ? 0.11 : 0.065,
       roughness: 0.22, metalness: 0.12, clearcoat: 0.85, clearcoatRoughness: 0.12,
       vertexColors: true, flatShading: true,
     });
@@ -900,14 +879,12 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       core.add(chunk);
     }
     nodeGroup.add(core);
-    const halo = new THREE.Mesh(haloGeo, new THREE.MeshStandardMaterial({
-      color: tierInfo.color, emissive: tierInfo.color, emissiveIntensity: 2.1, roughness: 0.2,
-    }));
+    const halo = surveyTicks(0.82,{count:16,span:0.060,color:0x8f9893,opacity:0.53});
     halo.rotation.x = Math.PI / 2;
     halo.position.y = 0.08;
     nodeGroup.add(halo);
-    const jackpotBeam = new THREE.Mesh(beamGeo, jackpotBeamMat);
-    jackpotBeam.position.y = 3.8;
+    const jackpotBeam = new THREE.Mesh(surveyStakeGeo,assayLabelMat);
+    jackpotBeam.position.set(0.44,0.11,0.14);
     jackpotBeam.visible = false;
     nodeGroup.add(jackpotBeam);
     group.add(nodeGroup);
@@ -920,23 +897,16 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
 
   // Reusable 3D procedural pool: 2 Orbital Supply Drop Crates (free Roguelite 3-choose-1 Draft + Battery!)
   const crateMat = new THREE.MeshStandardMaterial({ color: 0x3b444d, metalness: 0.55, roughness: 0.42 });
-  const crateGoldMat = new THREE.MeshStandardMaterial({ color: 0xffc864, emissive: 0xffa634, emissiveIntensity: 2.2, toneMapped: false });
-  const crateBeamMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.4, 1.75, 0.45), toneMapped: false, transparent: true, opacity: 0.24,
-    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
+  const crateGoldMat = new THREE.MeshStandardMaterial({color:0xbca272,emissive:0x9c7140,emissiveIntensity:0.17,roughness:0.52,metalness:0.17});
   const supplyCrates = Array.from({ length: 2 }, (_, index) => {
     const cg = new THREE.Group();
     const boxMesh = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.46, 0.52), crateMat);
     boxMesh.position.y = 0.25;
     const band = new THREE.Mesh(new THREE.BoxGeometry(0.70, 0.09, 0.56), crateGoldMat);
     band.position.y = 0.32;
-    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), crateGoldMat);
-    beacon.position.y = 0.64;
-    const beam = new THREE.Mesh(beamGeo, crateBeamMat);
-    beam.scale.set(0.7, 1, 0.7);
-    beam.position.y = 3.7;
-    cg.add(boxMesh, band, beacon, beam);
+    const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.088,0.028,0.058),crateGoldMat);
+    beacon.position.set(0.20,0.49,0.16);
+    cg.add(boxMesh, band, beacon);
     group.add(cg);
     return { index, x: 0, z: 0, group: cg, beacon, opened: false };
   });
@@ -992,11 +962,11 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         float vGrid = smoothstep(0.92, 0.99, abs(sin(vUv.x * 160.0)));
         float hGrid = smoothstep(0.93, 0.99, abs(sin(vUv.y * 18.0 - uTime * 1.4)));
         float vertFade = (1.0 - smoothstep(0.15, 1.0, vUv.y));
-        float baseRim = smoothstep(0.28, 0.0, vUv.y) * 0.24;
+        float baseRim = (1.0 - smoothstep(0.0,0.28,vUv.y)) * 0.035;
 
         // Restrained at distance, ramps smoothly when player approaches within 9m of the storm edge!
-        float intensity = 0.045 + scanBand * 0.24 + uProximity * (0.28 + max(vGrid, hGrid) * 0.22);
-        vec3 col = mix(vec3(0.55, 0.22, 0.88), vec3(0.92, 0.36, 0.72), uProximity * 0.65 + scanBand * 0.35);
+        float intensity = 0.018 + scanBand * 0.068 + uProximity * (0.09 + max(vGrid, hGrid) * 0.025);
+        vec3 col = mix(vec3(0.35, 0.42, 0.48), vec3(0.62, 0.45, 0.34), uProximity * 0.65 + scanBand * 0.35);
         float alpha = clamp((baseRim + intensity) * vertFade, 0.0, 0.46);
         gl_FragColor = vec4(col, alpha);
       }
@@ -1004,14 +974,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   });
   const stormCurtain = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 2.2, 64, 1, true), stormCurtainMat);
   stormCurtain.position.y = 0.95;
-  const stormGroundRingMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(1.4, 0.55, 2.1), toneMapped: false,
-    transparent: true, opacity: 0.32, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const stormGroundRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.988, 1.0, 72),
-    stormGroundRingMat,
-  );
+  const stormGroundRing = surveyTicks(1,{count:56,span:0.016,color:0xbe9885,opacity:0.61});
   stormGroundRing.rotation.x = -Math.PI / 2;
   stormGroundRing.position.y = 0.18;
   group.add(stormCurtain, stormGroundRing);
@@ -1024,24 +987,17 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     base.position.y = 0.13;
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.15, 2.7, 10), relayMetalMat);
     mast.position.y = 1.48;
-    const coreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.0, 1.7, 0.45), toneMapped: false });
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), coreMat);
-    core.position.y = 3.0;
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(3.0, 1.8, 0.45), toneMapped: false,
-      transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(2.9, 3.35, 32), ringMat);
+    const coreMat = new THREE.MeshStandardMaterial({color:0xc3a575,metalness:0.24,roughness:0.42,emissive:0xbb8f55,emissiveIntensity:0.12});
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.25,0.17,0.16),coreMat);
+    core.position.y = 2.89;
+    const ring = surveyTicks(3.35,{count:22,span:0.15,color:0xbca47f,opacity:0.56});
+    const ringMat = ring.material;
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.12;
-    const skyBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.18, 26, 10, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color().setRGB(0.45, 3.0, 2.8), toneMapped: false,
-        transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false,
-      }),
-    );
-    skyBeam.position.y = 16;
+    const skyBeam = new THREE.Mesh(new THREE.BoxGeometry(0.32,0.035,0.30),new THREE.MeshStandardMaterial({
+      color:0x9ab9ad,roughness:0.62,emissive:0x82b7a3,emissiveIntensity:0.14,
+    }));
+    skyBeam.position.y = 2.99;
     skyBeam.visible = false;
     rg.add(base, mast, core, ring, skyBeam);
     group.add(rg);
@@ -1049,10 +1005,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
   });
 
   // 3. 2 Compact Low-Profile Low-G Crater Jump Ramps (never obstruct view!)
-  const rampMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(0.55, 2.8, 2.7), toneMapped: false,
-    transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-  });
+  const rampMat = new THREE.MeshStandardMaterial({color:0x677171,roughness:0.77,metalness:0.26,side:THREE.DoubleSide});
   const rampGeo = new THREE.PlaneGeometry(3.2, 4.6);
   rampGeo.rotateX(-Math.PI / 2 + 0.24);
   const basinRamps = Array.from({ length: 2 }, (_, idx) => {
@@ -1068,42 +1021,21 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     new THREE.DodecahedronGeometry(0.46, 0),
     new THREE.MeshStandardMaterial({ color: 0x3b261e, emissive: 0xff621a, emissiveIntensity: 2.2, roughness: 0.45 }),
   );
-  const extMeteorTail = new THREE.Mesh(
-    new THREE.ConeGeometry(0.36, 4.2, 10, 1, true),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(3.6, 1.4, 0.45), toneMapped: false,
-      transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }),
-  );
+  const extMeteorTail = new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.34,4.2,12,1,true),softBeam(new THREE.Color().setRGB(1.21,0.64,0.28)));
   extMeteorTail.position.y = 2.1;
   extMeteorGroup.add(extMeteorRock, extMeteorTail);
   group.add(extMeteorGroup);
 
-  const extMeteorWarn = new THREE.Mesh(
-    new THREE.RingGeometry(1.5, 2.0, 32),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(3.4, 0.55, 0.35), toneMapped: false,
-      transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }),
-  );
+  const extMeteorWarn = surveyTicks(2.01,{count:24,span:0.14,color:0xe2a385,opacity:0.73});
   extMeteorWarn.rotation.x = -Math.PI / 2;
   extMeteorWarn.visible = false;
   group.add(extMeteorWarn);
 
   const extHe3Group = new THREE.Group();
   extHe3Group.visible = false;
-  const extHe3Crystal = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.50, 0),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.75, 3.2, 2.8), toneMapped: false }),
-  );
-  extHe3Crystal.position.y = 0.72;
-  const extHe3Ring = new THREE.Mesh(
-    new THREE.RingGeometry(1.0, 1.35, 28),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(0.65, 3.0, 2.8), toneMapped: false,
-      transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    }),
-  );
+  const extHe3Crystal = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34,0),new THREE.MeshStandardMaterial({color:0x8da7a0,roughness:0.36,metalness:0.21}));
+  extHe3Crystal.position.y = 0.28;
+  const extHe3Ring = surveyTicks(1.31,{count:18,span:0.09,opacity:0.48});
   extHe3Ring.rotation.x = -Math.PI / 2;
   extHe3Ring.position.y = 0.12;
   extHe3Group.add(extHe3Crystal, extHe3Ring);
@@ -1288,7 +1220,8 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
         z: origin.z + Math.sin(angle) * 0.35,
         t: 0,
         duration: 0.42 + Math.random() * 0.25,
-        colorHex,
+        vx: Math.cos(angle)*(0.9 + i%4*0.12), vy: 0.38 + i%3*0.11,
+        vz: Math.sin(angle)*(0.9 + i%4*0.12), colorHex,
       });
     }
   }
@@ -1396,8 +1329,8 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       rl.z = pos.z;
       rl.progress = 0;
       rl.repaired = false;
-      rl.coreMat.color.setRGB(3.0, 1.7, 0.45);
-      rl.ringMat.color.setRGB(3.0, 1.8, 0.45);
+      rl.coreMat.color.setHex(0xc3a575);
+      rl.ringMat.color.setHex(0xbca47f);
       rl.skyBeam.visible = false;
       rl.group.position.set(pos.x, height(pos.x, pos.z), pos.z);
       rl.group.visible = true;
@@ -2367,7 +2300,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     stormUniforms.uProximity.value = THREE.MathUtils.damp(stormUniforms.uProximity.value, targetProx, 6, dt);
     const scanCycle = visualTime % 4.8;
     const scanGlow = scanCycle < 1.35 ? Math.sin((scanCycle / 1.35) * Math.PI) * 0.25 : 0;
-    stormGroundRingMat.opacity = 0.24 + scanGlow + stormUniforms.uProximity.value * 0.42;
+    stormGroundRing.material.opacity = 0.37 + scanGlow*0.14 + stormUniforms.uProximity.value * 0.21;
     stormCurtain.scale.set(stormRadius, 1, stormRadius);
     stormGroundRing.scale.setScalar(stormRadius);
     const outsideStorm = distFromBase > stormRadius;
@@ -2387,14 +2320,14 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
 
     // 2. Update 2 Field Emergency Repair Relays (repair to push Storm outward +9m, +14s battery & +1 Shield!)
     for (const rl of fieldRelays) {
-      rl.core.rotation.y = visualTime * (rl.repaired ? 3.2 : 1.1);
+      rl.core.rotation.y = 0;
       if (rl.repaired) continue;
       if (Math.hypot(state.x - rl.x, state.z - rl.z) <= 3.5) {
         rl.progress = Math.min(1, rl.progress + dt / 1.8);
         if (rl.progress >= 1) {
           rl.repaired = true;
-          rl.coreMat.color.setRGB(0.45, 3.2, 2.8);
-          rl.ringMat.color.setRGB(0.45, 3.0, 2.8);
+          rl.coreMat.color.setHex(0x9ab9ad);
+          rl.ringMat.color.setHex(0x9ab9ad);
           rl.skyBeam.visible = true;
           stormRadius = Math.min(34.5, stormRadius + 9.0);
           state.time = Math.min(runSeconds() + 20, state.time + 14);
@@ -2471,7 +2404,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       }
     } else if (extMeteorState === "core") {
       extMeteorTimer = Math.max(0, extMeteorTimer - dt);
-      extHe3Crystal.rotation.y = visualTime * 2.8;
+      extHe3Crystal.rotation.y = 0.36;
       extHe3Ring.rotation.z = -visualTime * 1.8;
       if (Math.hypot(state.x - extMeteorPos.x, state.z - extMeteorPos.z) <= 2.9) {
         extHe3Group.visible = false;
@@ -2497,8 +2430,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
     // Update Orbital Supply Drop Crates (drive within 3.2m -> FREE 3-Choose-1 Perk Draft + 12s battery!)
     for (const crate of supplyCrates) {
       if (crate.opened) continue;
-      crate.beacon.rotation.y = visualTime * 2.4;
-      crate.beacon.position.y = 0.64 + Math.sin(visualTime * 4 + crate.index) * 0.08;
+      crate.beacon.scale.y = 0.88 + 0.12*Math.sin(visualTime * 3 + crate.index);
       if (Math.hypot(state.x - crate.x, state.z - crate.z) <= 3.2) {
         crate.opened = true;
         crate.group.visible = false;
@@ -2541,7 +2473,7 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       if (node.harvested) continue;
       node.mat.emissiveIntensity = (node.tier === 3 ? 0.58 : node.tier === 2 ? 0.44 : 0.34)
         + 0.16 * Math.sin(visualTime * 3.4 + node.index);
-      node.halo.scale.setScalar(0.96 + 0.05 * Math.sin(visualTime * 4.2 + node.index));
+      node.halo.material.opacity = node.progress > 0 ? 0.63 : 0.47;
       const d = Math.hypot(state.x - node.x, state.z - node.z);
       if (d < nearestDist) {
         nearestDist = d;
@@ -2582,17 +2514,15 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       resBox.hidden = true;
     }
 
-    // Animate magnetized flying shards toward rover
+    // Short ballistic spray; credited yield still uses the same game event.
     let alive = 0;
     for (let i = 0; i < shardPool.length; i++) {
       const s = shardPool[i];
       s.t += dt;
       const p = s.t / s.duration;
       if (p >= 1) continue;
-      const ease = p * p;
-      const sx = THREE.MathUtils.lerp(s.x, roverPos.x, ease);
-      const sy = THREE.MathUtils.lerp(s.y, roverPos.y + 0.72, ease) + Math.sin(p * Math.PI) * 0.45;
-      const sz = THREE.MathUtils.lerp(s.z, roverPos.z, ease);
+      const sx = s.x + s.vx*s.t, sz = s.z + s.vz*s.t;
+      const sy = Math.max(height(sx,sz)+0.02, ballisticHeight(s.y,s.vy,s.t));
       shardPose.position.set(sx, sy, sz);
       shardPose.rotation.set(s.t * 9, s.t * 7, 0);
       shardPose.scale.setScalar(1 - p * 0.55);
@@ -2615,37 +2545,14 @@ export function createExtractionMode({ scene, camera, height, t, isPlaying = () 
       if (r.t >= 1) {
         r.mesh.visible = false;
       } else {
-        const ease = 1 - Math.pow(1 - r.t, 3);
-        r.mesh.scale.setScalar(0.55 + ease * r.maxScale);
-        r.mat.opacity = (1 - r.t) * 0.85;
+        r.update(r.t * 0.8, (1 - r.t) * 0.63);
       }
     }
 
-    // Animate 3D-projected floating crit numbers
-    if (camera && floatingNums.length) {
-      const vw = window.innerWidth, vh = window.innerHeight;
-      for (let i = floatingNums.length - 1; i >= 0; i--) {
-        const f = floatingNums[i];
-        f.t += dt;
-        if (f.t >= f.dur) {
-          f.el.remove();
-          floatingNums.splice(i, 1);
-          continue;
-        }
-        const p = f.t / f.dur;
-        floatProj.copy(f.pos);
-        floatProj.y += p * 1.45;
-        floatProj.project(camera);
-        if (floatProj.z > 1) {
-          f.el.style.opacity = "0";
-          continue;
-        }
-        const sx = (floatProj.x * 0.5 + 0.5) * vw;
-        const sy = (-floatProj.y * 0.5 + 0.5) * vh;
-        const punch = f.big ? (p < 0.16 ? 0.8 + (p / 0.16) * 0.45 : 1.25 - (p - 0.16) * 0.25) : 1;
-        f.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -50%) scale(${punch.toFixed(2)})`;
-        f.el.style.opacity = String(p > 0.65 ? Math.max(0, 1 - (p - 0.65) / 0.35) : 1);
-      }
+    if (floatingNums.length) {
+      const f = floatingNums[0];
+      f.t += dt;
+      if (f.t >= f.dur) clearFloatingNumbers();
     }
 
     // Check timer/battery expiration -> Emergency Rescue RV or Garage

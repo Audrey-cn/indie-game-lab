@@ -1,3 +1,5 @@
+import { surveyTicks } from "../rendering/lunar-field-optics.mjs";
+import { softBeam } from "./lunar-hero-assets.mjs";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -521,12 +523,11 @@ function addBench(station, parts, f, glow, displayProgressStep, localGround) {
   holoGroup.visible = false;
   station.add(holoGroup);
   const holoMat = new THREE.LineBasicMaterial({
-    color: new THREE.Color().setRGB(0.45, 2.5, 2.35), toneMapped: false, transparent: true, opacity: 0.72,
-    blending: THREE.AdditiveBlending, depthWrite: false,
+    color: 0xa1aead, transparent: true, opacity: 0.48, depthWrite: false,
   });
   const holoOuter = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.42, 0.24, 0.34)), holoMat);
   holoOuter.position.y = 0.13;
-  const holoCore = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.095, 0)), holoMat);
+  const holoCore = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(0.115,0.035,0.092)), holoMat);
   holoCore.position.y = 0.14;
   const holoScanPlane = new THREE.Mesh(
     new THREE.PlaneGeometry(0.46, 0.38),
@@ -536,13 +537,7 @@ function addBench(station, parts, f, glow, displayProgressStep, localGround) {
     }),
   );
   holoScanPlane.rotation.x = -HALF_PI;
-  const holoRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.24, 0.275, 28),
-    new THREE.MeshBasicMaterial({
-      color: new THREE.Color().setRGB(0.4, 2.1, 1.95), toneMapped: false, transparent: true, opacity: 0.45,
-      side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-    }),
-  );
+  const holoRing = surveyTicks(0.267,{count:12,span:0.017,opacity:0.52});
   holoRing.rotation.x = -HALF_PI;
   holoRing.position.y = 0.008;
   holoGroup.add(holoOuter, holoCore, holoScanPlane, holoRing);
@@ -560,11 +555,8 @@ function addBench(station, parts, f, glow, displayProgressStep, localGround) {
   beaconDome.position.y = 0.052;
   const beaconRotor = new THREE.Group();
   beaconRotor.position.y = 0.056;
-  const beaconSweepMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(2.6, 1.35, 0.25), toneMapped: false, transparent: true, opacity: 0,
-    side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const beaconCone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.62, 12, 1, true), beaconSweepMat);
+  const beaconSweepMat = softBeam(new THREE.Color().setRGB(0.79,0.57,0.32));
+  const beaconCone = new THREE.Mesh(new THREE.CylinderGeometry(0.014,0.09,0.62,12,1,true), beaconSweepMat);
   beaconCone.rotation.z = HALF_PI;
   beaconCone.position.x = 0.32;
   beaconRotor.add(beaconCone);
@@ -697,14 +689,14 @@ function addBench(station, parts, f, glow, displayProgressStep, localGround) {
     if (active) {
       beaconRotor.rotation.y = time * 6.5;
       beaconBulbMat.emissiveIntensity = 2.6 + 0.9 * Math.sin(time * 12);
-      beaconSweepMat.opacity = 0.34;
+      beaconSweepMat.uniforms.gain.value = 0.34;
     } else if (near) {
       beaconRotor.rotation.y = time * 1.6;
       beaconBulbMat.emissiveIntensity = 1.05 + 0.35 * Math.sin(time * 3.5);
-      beaconSweepMat.opacity = 0.12;
+      beaconSweepMat.uniforms.gain.value = 0.12;
     } else {
       beaconBulbMat.emissiveIntensity = 0.28;
-      beaconSweepMat.opacity = 0;
+      beaconSweepMat.uniforms.gain.value = 0;
     }
 
     // 2. Canvas Telemetry Screen update (throttled by discrete key)
