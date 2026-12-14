@@ -1,3 +1,4 @@
+import { bookShake, createBookMotion, intakePoint, pawContactTime } from "./book-motion.mjs";
 // Roomba Raid v0.4.0 — Pure Visual Multi-Room Apartment Renderer (NO Text on Furniture!)
 // Recognizable top-down TV console, sofa w/ pillows, bookshelf, kitchen island, fridge,
 // duckable coffee table / dining table / desk / master king bed (fade translucent on entry!),
@@ -6,6 +7,9 @@
 import { LOOT_ITEMS, SKINS } from "./config.mjs";
 import { ROOM } from "./room-layout.mjs";
 import { SPRITES } from "./sprites.mjs";
+import {
+  drawLivingFloor, drawLivingSolid, drawLivingSeam, drawCoffeeUnderlay, drawCoffeeCover, drawDockPlate,
+} from "./living-room.mjs";
 
 const LOOT_MAP = Object.fromEntries(LOOT_ITEMS.map((l) => [l.id, l]));
 const SKIN_MAP = Object.fromEntries(SKINS.map((s) => [s.id, s]));
@@ -107,16 +111,32 @@ export function drawLootSprite(ctx, id, x, y, size = 44) {
   ctx.restore();
 }
 
-export function renderGame(ctx, state, vw, vh) {
-  const { player, cam, time } = state;
+const bookViews = new WeakMap();
 
+export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt = 1 / 60 } = {}) {
+  const { player, cam, time } = state;
+  let view = bookViews.get(state);
+  if (!view) {
+    view = { motion: createBookMotion(), seconds:0, pose:null };
+    bookViews.set(state,view);
+  }
+  if (state.phase === "playing") view.seconds += frameDt;
+  if (state.phase === "playing" || !view.pose || view.reduced !== reducedMotion) {
+    view.pose = view.motion(player,frameDt,reducedMotion);
+    view.reduced = reducedMotion;
+  }
   ctx.save();
-  const sx = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 16 : 0;
-  const sy = state.shake > 0 ? (Math.random() - 0.5) * state.shake * 16 : 0;
-  ctx.translate(vw / 2 - cam.x + sx, vh / 2 - cam.y + sy);
+  const shake = bookShake(state.shake,view.seconds,reducedMotion);
+  const onPage = (x,y,extent) =>
+    Math.abs(x-cam.x) <= vw/2 + extent && Math.abs(y-cam.y) <= vh/2 + extent;
+  ctx.translate(vw / 2 - cam.x + shake.x, vh / 2 - cam.y + shake.y);
 
   // 1. Dynamic Procedural Multi-Map Floorplan
-  drawApartmentFloor(ctx, state.layout, cam, vw, vh);
+  const roomTime = reducedMotion ? 0 : time;
+  const living = state.layout.mapId === "living";
+  const table = living && state.layout.hiddenZones.find(z => z.kind === "coffee_table");
+  const tableSpot = table && state.nativeSpots.find(s => s.x === table.x + table.w / 2 && s.y === table.y + table.h / 2);
+  drawApartmentFloor(ctx, state.layout, roomTime);
 
   // 2. Interactive Dust Layer
   if (state.dustLayer) {
@@ -132,7 +152,8 @@ export function renderGame(ctx, state, vw, vh) {
   }
 
   // 4. Pure Visual Solid Cover Furniture (NO text!)
-  drawSolidFurniture(ctx, state.layout, time);
+  drawSolidFurniture(ctx, state.layout, roomTime);
+  if (table) drawCoffeeUnderlay(ctx, table);
 
   // 4b. Boss Key Target Facility Glow (when carrying a Boss Key!)
   if (state.hasKey && state.keyTarget && !state.keyTarget.opened) {
@@ -146,12 +167,14 @@ export function renderGame(ctx, state, vw, vh) {
 
   // 6. Charging Dock Extraction Pad
   if (state.dock.active) {
-    drawChargingDock(ctx, state.dock, time);
+    drawChargingDock(ctx, state.dock, roomTime, living);
   }
 
   // 7. Native Furniture Search Seams
   for (const spot of state.nativeSpots) {
-    if (!spot.searched) drawNativeSpot(ctx, spot, time);
+    if (spot === tableSpot || spot.searched) continue;
+    if (living && spot.tier === "blue") drawLivingSeam(ctx, player, spot, roomTime);
+    else drawNativeSpot(ctx, spot, roomTime);
   }
 
   // 8. Destructible Living Room Props
@@ -219,10 +242,31 @@ export function renderGame(ctx, state, vw, vh) {
     drawMysteryCrate(ctx, crate, time);
   }
 
-  // 11. XP Gems, Coins & Rare Gold Cores
+  // 11. Pickup presentation bends toward the mouth; the gameplay hub still sees g.x/g.y.
+  let trailsRemaining = 12;
   for (const g of state.gems) {
+    if (!onPage(g.x,g.y,48)) continue;
+    const d = Math.hypot(g.x - player.x, g.y - player.y);
+    const pulled = !reducedMotion && trailsRemaining > 0 && d > player.r &&
+      (g.forcePull || d < player.magnet * (state.fever > 0 ? 1.5 : 1));
+    let mark = g;
+    if (pulled) {
+      trailsRemaining--;
+      const sweep = .025 + .12 * (1 - Math.min(1, d / Math.max(1, player.magnet)));
+      mark = intakePoint(g,player,sweep);
+      ctx.save();
+      ctx.fillStyle = g.kind === "coin" ? "#f2cf98" : "#c5dae5";
+      for (let i = 1; i <= 3; i++) {
+        const spot = intakePoint(g,player,sweep + i * .16);
+        ctx.globalAlpha = .32 - i * .07;
+        ctx.beginPath();
+        ctx.arc(spot.x,spot.y,2.8 - i * .46,0,Math.PI*2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     ctx.save();
-    ctx.translate(g.x, g.y);
+    ctx.translate(mark.x, mark.y);
     ctx.fillStyle = g.kind === "core" ? "#38f3ff" : g.kind === "coin" ? "#ffd64f" : "#60f5ff";
     ctx.strokeStyle = "#121325";
     ctx.lineWidth = 2;
@@ -259,6 +303,7 @@ export function renderGame(ctx, state, vw, vh) {
 
   // 13. Flying Ragdolls
   for (const rag of state.ragdolls) {
+    if (!onPage(rag.x,rag.y,Math.max(48,rag.r*3))) continue;
     const a = Math.max(0, rag.life / rag.maxLife);
     const sp = SPRITES[rag.sprite || rag.type];
     ctx.save();
@@ -272,6 +317,7 @@ export function renderGame(ctx, state, vw, vh) {
 
   // 14. Enemies
   for (const e of state.enemies) {
+    if (!onPage(e.x,e.y,Math.max(112,(e.r || 30)*3))) continue;
     drawEnemy(ctx, e, time);
   }
 
@@ -316,18 +362,19 @@ export function renderGame(ctx, state, vw, vh) {
   }
 
   // 17. Roomba Protagonist
-  drawPlayer(ctx, player, state, time);
+  drawPlayer(ctx, player, state, view.seconds, view.pose, reducedMotion);
 
   // 18. Pure Visual Overhead Duckable Furniture (Tables, Desks, King Bed — NO text, fade on duck!)
-  drawHiddenZoneTops(ctx, state);
+  drawHiddenZoneTops(ctx, state, table, tableSpot, roomTime, reducedMotion);
 
   // 19. Chasing Cat Paw Telegraph & Overhead Tabby Paw Slam
   for (const paw of state.catPaws) {
-    drawCatPaw(ctx, paw);
+    drawCatPaw(ctx, paw, reducedMotion);
   }
 
   // 20. Particles
   for (const p of state.particles) {
+    if (!onPage(p.x,p.y,Math.max(16,p.size*2))) continue;
     const a = Math.max(0, p.life / p.maxLife);
     ctx.save();
     ctx.globalAlpha = a;
@@ -354,7 +401,7 @@ export function renderGame(ctx, state, vw, vh) {
   // 21. Floating Stroked Damage & Loot Texts
   for (const t of state.texts) {
     const a = Math.min(1, (t.life / t.maxLife) * 1.7);
-    const pop = t.life > t.maxLife * 0.8 ? 1.22 : 1.0;
+    const pop = !reducedMotion && t.life > t.maxLife * 0.8 ? 1.09 : 1;
     ctx.save();
     ctx.globalAlpha = a;
     ctx.translate(t.x, t.y);
@@ -374,7 +421,7 @@ export function renderGame(ctx, state, vw, vh) {
 
   // 22. Screen-space Vignettes
   if (state.dock.active || state.player.overdrive > 0 || state.fever > 0) {
-    const pulse = 0.5 + 0.5 * Math.sin(time * 9);
+    const pulse = reducedMotion ? 0.3 : 0.5 + 0.5 * Math.sin(time * 9);
     const col = state.player.overdrive > 0
       ? `rgba(56, 243, 255, ${0.18 + pulse * 0.14})`
       : state.fever > 0
@@ -520,23 +567,26 @@ function getFloorPattern(ctx, style) {
   return FLOOR_PATTERNS[style];
 }
 
-function drawApartmentFloor(ctx, layout) {
+function drawApartmentFloor(ctx, layout, time) {
   const mapId = layout.mapId || "living";
   const style = mapId === "kitchen" ? "tile" : mapId === "cat_palace" ? "velvet" : mapId === "study" ? "parquet" : mapId === "rooftop" ? "stone" : "wood";
 
-  ctx.fillStyle = getFloorPattern(ctx, style);
-  ctx.fillRect(0, 0, layout.width, layout.height);
+  if (mapId === "living") {
+    drawLivingFloor(ctx, layout, time);
+  } else {
+    ctx.fillStyle = getFloorPattern(ctx, style);
+    ctx.fillRect(0, 0, layout.width, layout.height);
+  }
 
-  // Subtle woven Persian rug with fringe tassels in Living Room & Cat Palace!
-  if (mapId === "living" || mapId === "cat_palace") {
+  if (mapId === "cat_palace") {
     const rx = 420, ry = 360, rw = 640, rh = 440;
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.28)";
     roundRect(ctx, rx + 4, ry + 6, rw, rh, 14);
     ctx.fill();
     const rg = ctx.createLinearGradient(rx, ry, rx + rw, ry + rh);
-    rg.addColorStop(0, mapId === "cat_palace" ? "rgba(180, 96, 18, 0.55)" : "rgba(148, 38, 66, 0.72)");
-    rg.addColorStop(1, mapId === "cat_palace" ? "rgba(110, 46, 12, 0.55)" : "rgba(96, 24, 48, 0.72)");
+    rg.addColorStop(0, "rgba(180, 96, 18, 0.55)");
+    rg.addColorStop(1, "rgba(110, 46, 12, 0.55)");
     ctx.fillStyle = rg;
     roundRect(ctx, rx, ry, rw, rh, 12);
     ctx.fill();
@@ -681,6 +731,7 @@ function drawMilkTeaPuddle(ctx, pd) {
 // 2.5D EXTRUDED SEMI-REALISTIC SOLID FURNITURE (Front Vertical Depth + AO Shadows + Lighting!)
 function drawSolidFurniture(ctx, layout, time) {
   for (const ob of layout.obstacles) {
+    if (layout.mapId === "living" && drawLivingSolid(ctx, ob, time)) continue;
     ctx.save();
     const depth = ob.kind === "wall" ? 14 : 18;
 
@@ -879,16 +930,23 @@ function drawSolidFurniture(ctx, layout, time) {
 }
 
 // PURE VISUAL OVERHEAD DUCKABLE FURNITURE — ZERO TEXT! Fades smoothly when Roomba enters!
-function drawHiddenZoneTops(ctx, state) {
+const coverAlpha = new WeakMap();
+function drawHiddenZoneTops(ctx, state, table, tableSpot, time, reducedMotion) {
   const p = state.player;
   for (const hz of state.layout.hiddenZones) {
+    if (hz === table) {
+      drawCoffeeCover(ctx, table, p, tableSpot, time);
+      continue;
+    }
     const inside =
       p.x + p.r > hz.x && p.x - p.r < hz.x + hz.w && p.y + p.r > hz.y && p.y - p.r < hz.y + hz.h;
     const targetAlpha = inside ? 0.22 : 0.96;
-    hz.alpha = (hz.alpha ?? 0.96) + (targetAlpha - (hz.alpha ?? 0.96)) * 0.18;
+    const last = coverAlpha.get(hz) ?? 0.96;
+    const alpha = reducedMotion ? targetAlpha : last + (targetAlpha - last) * 0.18;
+    coverAlpha.set(hz, alpha);
 
     ctx.save();
-    ctx.globalAlpha = hz.alpha;
+    ctx.globalAlpha = alpha;
     ctx.strokeStyle = "#141126";
     ctx.lineWidth = 4;
 
@@ -1178,26 +1236,29 @@ function drawMysteryCrate(ctx, crate, time) {
   ctx.restore();
 }
 
-function drawChargingDock(ctx, dock, time) {
-  const pulse = 0.5 + 0.5 * Math.sin(time * 8);
+function drawChargingDock(ctx, dock, time, living) {
+  if (living) drawDockPlate(ctx, dock, time);
   ctx.save();
   ctx.translate(dock.x, dock.y);
-  const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, dock.radius * 1.6);
-  grad.addColorStop(0, "rgba(57, 255, 136, 0.65)");
-  grad.addColorStop(0.65, "rgba(57, 255, 136, 0.2)");
-  grad.addColorStop(1, "rgba(57, 255, 136, 0)");
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(0, 0, dock.radius * 1.6, 0, Math.PI * 2);
-  ctx.fill();
+  if (!living) {
+    const pulse = 0.5 + 0.5 * Math.sin(time * 8);
+    const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, dock.radius * 1.6);
+    grad.addColorStop(0, "rgba(57, 255, 136, 0.65)");
+    grad.addColorStop(0.65, "rgba(57, 255, 136, 0.2)");
+    grad.addColorStop(1, "rgba(57, 255, 136, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, dock.radius * 1.6, 0, Math.PI * 2);
+    ctx.fill();
 
-  ctx.fillStyle = "#112b28";
-  ctx.strokeStyle = "#39ff88";
-  ctx.lineWidth = 4.5 + pulse * 2.5;
-  ctx.beginPath();
-  ctx.arc(0, 0, dock.radius, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+    ctx.fillStyle = "#112b28";
+    ctx.strokeStyle = "#39ff88";
+    ctx.lineWidth = 4.5 + pulse * 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, dock.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
 
   if (dock.progress > 0) {
     ctx.strokeStyle = "#ffffff";
@@ -1338,45 +1399,64 @@ function drawEnemy(ctx, e, time) {
   }
 }
 
-function drawCatPaw(ctx, paw) {
+function drawCatPaw(ctx, paw, reducedMotion) {
   ctx.save();
   ctx.translate(paw.x, paw.y);
   if (paw.phase === "chase" || paw.phase === "lock") {
     const locked = paw.phase === "lock";
-    const t = locked ? 1 - paw.timer / paw.lockDur : 0.35;
-    ctx.fillStyle = locked ? `rgba(255, 42, 92, ${0.28 + t * 0.32})` : "rgba(255, 196, 60, 0.16)";
-    ctx.strokeStyle = locked ? "#ff2a5c" : "#ffd54a";
-    ctx.lineWidth = locked ? 4.5 : 3;
+    const t = locked ? Math.max(0,Math.min(1,1 - paw.timer / paw.lockDur)) : 0;
+    // Stationary warnings never disappear in reduced-motion mode; only the animation does.
+    ctx.fillStyle = locked ? "rgba(199,105,109,0.21)" : "rgba(214,168,106,0.09)";
     ctx.beginPath();
-    ctx.arc(0, 0, paw.radius, 0, Math.PI * 2);
+    ctx.arc(0,0,paw.radius,0,Math.PI*2);
     ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, paw.radius * (locked ? t : 0.5), 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = locked ? "#ffe2e8" : "#fff2bd";
-    ctx.font = "900 13px sans-serif";
+    const hue = locked ? "#ffe0db" : "#efc798";
+    ctx.strokeStyle = hue;
+    ctx.lineWidth = locked ? 3 : 2;
+    for (let i=0;i<8;i++) {
+      const angle = i * Math.PI / 4;
+      ctx.beginPath();
+      ctx.arc(0,0,paw.radius,angle-.13,angle+.13);
+      ctx.stroke();
+    }
+    // A shape plus copy, not red-versus-gold alone.
+    const digits = locked ? (Math.ceil(paw.timer * 10) / 10).toFixed(1) + " s" : "猫掌追踪";
+    ctx.fillStyle = "#171825e8";
+    ctx.fillRect(-42,-16,84,30);
+    ctx.fillStyle = hue;
+    ctx.font = "700 12px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(locked ? "🐾 即将拍下！快钻桌底！" : "🐾 猫掌锁定中…快找桌子躲！", 0, 4);
+    ctx.fillText(digits,0,3);
+    if (locked) {
+      ctx.fillRect(-34,8,68*(reducedMotion ? 1 : t),2);
+    }
   } else {
     const sp = SPRITES.catpaw;
-    const slamProg = Math.min(1, (0.58 - paw.timer) / 0.11);
-    const fade = Math.min(1, paw.timer / 0.18);
-    const dropOff = (1 - slamProg) * 200;
+    const age = 0.58 - paw.timer;
+    const slam = Math.min(1,pawContactTime(age,reducedMotion) / .11);
+    const fade = Math.max(0,Math.min(1,paw.timer / .18));
+    const drop = (1-slam) * 132;
     ctx.globalAlpha = fade;
-
-    ctx.fillStyle = "rgba(0,0,0,0.44)";
+    ctx.fillStyle = "rgba(0,0,0,.46)";
     ctx.beginPath();
-    ctx.ellipse(0, 14, paw.radius * 0.98, paw.radius * 0.48, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 14, paw.radius * .98, paw.radius * .48, 0,0,Math.PI*2);
     ctx.fill();
-
-    if (sp && sp.ready) {
+    if (sp?.ready) {
       const sz = paw.radius * 2.85;
-      ctx.drawImage(sp.img, -sz * 0.36 + dropOff * 0.5, -sz * 0.68 - dropOff, sz, sz);
+      ctx.save();
+      ctx.translate(drop * .35, -drop);
+      ctx.scale(1+(1-slam)*.025, .91+slam*.09);
+      ctx.drawImage(sp.img,-sz*.36,-sz*.68,sz,sz);
+      ctx.restore();
+    }
+    if (!reducedMotion && age < .22) {
+      ctx.fillStyle="#dfc3ac";
+      ctx.globalAlpha=(1-age/.22)*.46;
+      for(let i=0;i<8;i++) {
+        const a=i*Math.PI/4;
+        const r=30+i*2+age*94;
+        ctx.beginPath();ctx.ellipse(Math.cos(a)*r,Math.sin(a)*r*.66,3,1.4,a,0,Math.PI*2);ctx.fill();
+      }
     }
   }
   ctx.restore();
@@ -1579,26 +1659,61 @@ function drawWeaponVfx(ctx, state, time) {
   }
 }
 
-function drawPlayer(ctx, p, state, time) {
+function paintIntake(ctx, p, s, time, reducedMotion) {
+  ctx.save();
+  ctx.rotate(p.facing);
+  const warm = p.overdrive > 0;
+  const mist = ctx.createLinearGradient(17*s,0,117*s,0);
+  mist.addColorStop(0,warm ? "rgba(255,225,169,.19)" : "rgba(185,220,230,.20)");
+  mist.addColorStop(.46,"rgba(140,194,212,.08)");
+  mist.addColorStop(1,"rgba(140,194,212,0)");
+  ctx.fillStyle=mist;
+  ctx.beginPath();
+  ctx.moveTo(13*s,-3*s);
+  ctx.quadraticCurveTo(59*s,-23*s,116*s,-31*s);
+  ctx.quadraticCurveTo(96*s,15*s,113*s,36*s);
+  ctx.quadraticCurveTo(49*s,18*s,13*s,3*s);
+  ctx.closePath();
+  ctx.fill();
+  if (!reducedMotion) {
+    for(let i=0;i<13;i++) {
+      const phase=(time*(p.overdrive>0?1.8:1.14)+i*.618033)%1;
+      const distance=1-phase;
+      const angle=time*3.1+i*2.396+distance*3.4;
+      const x=(23+distance*86)*s, y=Math.sin(angle)*distance*(18+i%5*1.6)*s;
+      ctx.globalAlpha=Math.sin(Math.PI*phase)*(.22+i%4*.045);
+      ctx.fillStyle=i%4===0 ? "#fff0cf" : "#c5deea";
+      ctx.beginPath();ctx.ellipse(x,y,(2.7+.7*distance)*s,(1.05+.3*distance)*s,Math.sin(angle)*.27,0,Math.PI*2);ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function paintBristles(ctx,p,scale,pose,reducedMotion) {
+  ctx.save();
+  ctx.rotate(p.facing);
+  ctx.translate(-4*scale,22*scale);
+  ctx.rotate(reducedMotion ? 0 : pose.spin*1.24 + pose.sway*1.6);
+  ctx.lineCap="round";
+  for(let i=0;i<3;i++) {
+    ctx.rotate(Math.PI*2/3);
+    ctx.strokeStyle="#6b5262";ctx.lineWidth=4*scale;
+    ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(8*scale,2*scale,14*scale,4*scale);ctx.stroke();
+    ctx.strokeStyle="#e1baac";ctx.lineWidth=1.45*scale;
+    ctx.beginPath();ctx.moveTo(4*scale,0);ctx.quadraticCurveTo(8*scale,1*scale,14.7*scale,4.6*scale);ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawPlayer(ctx, p, state, time, pose, reducedMotion) {
   const skin = SKIN_MAP[p.skin] || SKIN_MAP.classic;
   const sc = (skin.scale || 1.0) * (p.giant > 0 ? 1.72 : 1.0);
 
   ctx.save();
   ctx.translate(p.x, p.y);
 
-  // Vacuum Suction Cone
-  ctx.save();
-  ctx.rotate(p.facing);
-  const vg = ctx.createRadialGradient(18, 0, 4, 58, 0, 82);
-  vg.addColorStop(0, p.overdrive > 0 ? "rgba(255, 213, 74, 0.44)" : "rgba(56, 243, 255, 0.28)");
-  vg.addColorStop(1, "rgba(56, 243, 255, 0)");
-  ctx.fillStyle = vg;
-  ctx.beginPath();
-  ctx.moveTo(10, 0);
-  ctx.arc(10, 0, 96 * sc, -0.52, 0.52);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+  // Curving dust stays on a presentation-only clock.
+  paintIntake(ctx,p,sc,time,reducedMotion);
 
   if (p.overdrive > 0) {
     ctx.strokeStyle = "#ffd54a";
@@ -1613,11 +1728,15 @@ function drawPlayer(ctx, p, state, time) {
   ctx.ellipse(0, 18 * sc, 28 * sc, 12 * sc, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const bob = Math.sin(time * 14) * 1.5;
+  paintBristles(ctx,p,sc,pose,reducedMotion);
   const sp = SPRITES.hero;
   const sz = 66 * sc;
   ctx.save();
-  ctx.translate(0, bob);
+  ctx.translate(0,pose.rise);
+  ctx.rotate(pose.roll);
+  ctx.rotate(p.facing);
+  ctx.scale(pose.stretch,pose.height);
+  ctx.rotate(-p.facing);
   if (p.poopSlow > 0) ctx.filter = "sepia(0.8) hue-rotate(-15deg) brightness(0.85)";
   else if (skin.filter && skin.filter !== "none") ctx.filter = skin.filter;
 

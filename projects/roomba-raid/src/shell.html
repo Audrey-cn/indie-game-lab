@@ -579,9 +579,251 @@
     .res-actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .res-actions-row.single { grid-template-columns: 1fr; }
     #receipt-img { width: 100%; border-radius: 14px; border: 3px solid var(--ink); display: block; }
+
+    /* Midnight picture book. System type only; the cover is the existing offline illustration. */
+    :root {
+      --book-ink:#151a29; --book-night:#101522; --book-paper:#f2dfb7;
+      --book-white:#f3e9da; --book-muted:#b8b6c6; --book-brass:#d9ac76;
+      --book-rule:#d5b39159; --book-shadow:0 1px 3px #08090e,0 2px 10px #090912b0;
+      --book-mono:ui-monospace,"SF Mono",Consolas,monospace;
+      --book-serif:"Songti SC","STSong","Noto Serif CJK SC","Noto Serif CJK JP",Georgia,serif;
+    }
+    html,body { background:#101522; }
+    #book-stage { position:relative; min-height:100dvh; isolation:isolate; }
+    .book-margin { display:none; }
+    #app { background:#151a29; color:var(--book-white); }
+    @media (min-width:1050px) and (min-height:685px) {
+      #book-stage {
+        height:100dvh; display:grid; align-items:center; justify-content:center;
+        grid-template-columns:minmax(164px,250px) minmax(500px,605px) minmax(164px,230px);
+        gap:clamp(25px,4.25vw,65px); padding:0 clamp(22px,4vw,56px);
+        background:radial-gradient(ellipse at 53% 63%,#362a3b 0%,#1d202f 53%,#10141e 100%);
+      }
+      #book-stage::before {
+        content:""; position:absolute; inset:0; pointer-events:none; z-index:-1;
+        background:
+          linear-gradient(146deg,transparent 29%,#9badc415 29.2%,transparent 56%),
+          repeating-linear-gradient(0deg,transparent 0 3px,#dfb3aa07 3px 4px);
+        mask-image:linear-gradient(#000,transparent);
+      }
+      #app {
+        width:100%; max-width:none; margin:0; height:min(94dvh,880px);
+        border-radius:4px; border:0; outline:1px solid var(--book-rule);
+        box-shadow:0 22px 70px #0a0c17a0,0 0 44px #9c617127;
+      }
+      .book-margin { display:grid; gap:16px; min-width:0; color:var(--book-muted); }
+      .book-margin .book-line { border-top:1px solid var(--book-rule); }
+      .book-margin .book-side-title {
+        color:var(--book-white); font:740 clamp(28px,3.5vw,52px)/1 var(--book-serif);
+        letter-spacing:.04em; text-wrap:balance;
+      }
+      .book-margin p { font-size:13px; line-height:1.65; max-width:17em; }
+      .book-margin .book-volume { color:var(--book-brass); font:500 10px/1.5 var(--book-mono); letter-spacing:.22em; }
+      .book-aside { align-self:center; }
+      .book-aside dl { display:grid; gap:9px; font-size:12px; }
+      .book-aside dl div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:3px 8px; }
+      .book-aside dd { color:var(--book-white); font:540 11px/1.5 var(--book-mono); }
+      .book-aside dl + p { padding-top:13px; border-top:1px solid var(--book-rule); }
+    }
+
+    /* Open cover typography with a slim hand-set library strip, not a row of giant screenshots. */
+    #lobby-shell { background:#181929; }
+    #page-home { padding:15px 18px 13px; background-position:50% 53%; }
+    #page-home::before {
+      background:linear-gradient(180deg,#111522bb,transparent 34%,transparent 63%,#121421c9 84%,#121421f4);
+    }
+    .top-bar {
+      background:#181a2a; padding: max(7px,env(safe-area-inset-top)) 16px 6px;
+      border-bottom:1px solid #e2bd9940;
+    }
+    .res-pill,.res-pill.coin,.res-pill.core,.res-pill.streak {
+      border:0; border-radius:0; padding:4px 3px; box-shadow:none; background:transparent;
+      color:var(--book-paper); font:500 11px/1.3 var(--book-mono);
+    }
+    .game-logo { text-align:left; margin-top:6px; margin-left:2px; }
+    .logo-badge {
+      background:none; border:0; border-radius:0; box-shadow:none; padding:0;
+      color:var(--book-paper); font:520 10px/1.4 var(--book-mono); letter-spacing:.16em; text-shadow:var(--book-shadow);
+    }
+    .logo-title {
+      font:750 clamp(32px,5.5vw,59px)/1.1 var(--book-serif);
+      letter-spacing:.06em; color:var(--book-white); text-shadow:0 2px 1px #191724,0 5px 32px #1c121d;
+    }
+    .logo-sub { color:#e6d0b2; font:540 11px/1.4 var(--book-serif); letter-spacing:.14em;margin-top:6px; }
+    .pilot-pill {
+      align-self:start; min-height:32px; border:0; border-radius:0; padding:3px 0;
+      background:none; box-shadow:none; text-shadow:var(--book-shadow); backdrop-filter:none;
+    }
+    .pilot-pill .eq-name { color:var(--book-white); font:540 10px/1.35 system-ui,sans-serif; }
+    .pilot-pill .eq-edit { background:#f2d6ad22; border:1px solid var(--book-rule); border-radius:2px;color:var(--book-paper); }
+    .home-bottom { gap:6px; }
+    #map-carousel {
+      gap:6px; padding:4px 1px 6px; touch-action:pan-x; scroll-snap-type:x proximity;
+    }
+    .map-card {
+      flex-basis:clamp(120px,31%,174px); border:1px solid #cca9895d; border-radius:2px;
+      min-height:43px; background:#202233dd; box-shadow:none; scroll-snap-align:start;
+    }
+    .map-card-art { height:30px;border-bottom:1px solid #e1b68749;background-position:50% 53%; }
+    .map-card-body { padding:5px 6px; }
+    .map-card-name { font:650 11px/1.2 var(--book-serif); color:var(--book-white); }
+    .map-card-sub { white-space:nowrap; font-size:9px; line-height:1.25; text-overflow:ellipsis; overflow:hidden; }
+    .map-card.active {
+      border-color:#f2d9ac; box-shadow:inset 0 -2px #e5bb81;
+      background:#2e2935; transform:none;
+    }
+    .map-card-mult { display:none; }
+    .map-card-lock { font-size:13px; background:#24213247; }
+    #map-desc { color:#ebd4b4!important; font:500 10px/1.4 system-ui,sans-serif!important; text-align:start!important; }
+    .play-cta-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:stretch; }
+    .gbtn-play, .gbtn-play:active {
+      background:#f0dfb9; color:#3c2b38; border:1px solid #fff2ce; border-radius:3px;
+      box-shadow:inset 0 0 0 3px #a25a5060,0 4px 0 #553843;
+      text-shadow:none;
+      font:750 17px/1.25 var(--book-serif); letter-spacing:.06em;
+      padding:9px 12px; min-height:48px;
+    }
+    .gbtn-play::before { height:auto; inset:5px; border:1px dashed #9e675480;border-radius:1px; background:none; }
+    .gbtn-play::after { content:"↗"; font:600 16px/1 var(--book-mono); color:#93665e; margin-left:6px; }
+    .daily-toggle {
+      min-height:44px; min-width:82px; color:var(--book-paper); background:#212232;
+      border:1px solid var(--book-rule); border-radius:2px; box-shadow:none;
+      font:570 11px/1.2 system-ui,sans-serif;
+    }
+    .daily-toggle.active { color:#fff2cc; background:#3a2c39;border-color:#d7b787; }
+    .nav-bar {
+      background:#191a2a; border-top:1px solid #d5b39159; gap:3px;
+      padding:3px 11px max(6px,env(safe-area-inset-bottom));
+    }
+    .nav-btn,.nav-btn.active {
+      color:var(--book-muted); min-height:44px; padding:3px 2px; border:1px solid transparent;
+      border-radius:0 0 4px 4px; font:650 12px/1.15 var(--book-serif); box-shadow:none;
+    }
+    .nav-btn .ni { font:530 10px/1 var(--book-mono); letter-spacing:.16em; color:#bd9877; }
+    .nav-btn.active { color:var(--book-paper); background:#a9745f26; border-top-color:#e7bd88; }
+    :is(.nav-btn,.gbtn,.map-card,.daily-toggle,.pilot-pill,.skill-btn,#btn-overdrive,.hud-btn):focus-visible {
+      outline:2px solid #f4dfab; outline-offset:-3px;
+    }
+    @media (max-height:590px) {
+      #page-home { padding-block:9px; }
+      .logo-title { font-size:clamp(28px,7vh,43px); }
+      .logo-sub,#map-desc { display:none; }
+      .map-card-art { height:17px; }
+      .home-bottom { gap:3px; }
+      .top-bar { padding-block:5px; }
+      .nav-bar { padding-block:2px max(3px,env(safe-area-inset-bottom)); }
+    }
+
+    /* Thin page rules. Cap the two transient world callouts below this fixed strip. */
+    #hud { padding:max(10px,env(safe-area-inset-top)) 13px 0; color:var(--book-white);text-shadow:var(--book-shadow); }
+    .hud-row {
+      align-items:start; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr);
+      gap:7px; padding-bottom:7px; border-bottom:1px solid #e2bd9852;
+    }
+    .hud-row > div { min-width:0; }
+    .hud-row .hud-k { display:block; color:#e5ccab; font:500 9px/1.23 var(--book-mono); letter-spacing:.11em; }
+    .hp-wrap {
+      display:grid; align-content:start; padding:0; min-width:0; border:0; border-radius:0; background:none; box-shadow:none; gap:5px;
+    }
+    .hp-bar { height:3px; border-radius:0; background:#e0c2a744; }
+    .hp-fill { background:#e6bca1; }
+    .hud-dock,.hud-safe-reading { display:grid; gap:2px; }
+    .hud-dock { text-align:center; }
+    .hud-safe-reading { text-align:right; }
+    .hud-dock output,.hud-safe-reading output { font:580 clamp(11px,3.42vw,18px)/1.21 var(--book-mono);overflow-wrap:anywhere; }
+    .hud-dock output.is-open { color:#d7edc5; }
+    .hud-dock output.is-docking { color:#ffd18d; }
+    .hud-sub {
+      display:grid; grid-template-columns:minmax(0,1fr) minmax(0,.85fr) auto;
+      gap:7px; align-items:start; margin-top:2px;
+      font:520 10px/1.38 var(--book-mono); color:#e3d8d5;
+    }
+    .hud-sub .hud-brief { display:grid; gap:1px; min-width:0; }
+    .hud-sub .hud-side { display:grid; gap:2px; min-width:0; }
+    .hud-sub .hud-buttons { display:flex; gap:1px; justify-content:end;pointer-events:auto; }
+    .hud-sub :is(.val-pill,.clean-pill,.safe-pill,.timer-pill) {
+      min-width:0; font:inherit; border:0; border-radius:0; background:none; box-shadow:none; padding:0; text-shadow:var(--book-shadow);
+    }
+    .hud-sub .timer-pill { color:#e2ceb5; }
+    .hud-sub .val-pill { color:#e6d9c7;white-space:normal;overflow-wrap:anywhere; }
+    #hud-combo:empty { display:none; }
+    #hud-combo { color:#efd4a5; }
+    #hud-safe { color:#cfbfd7; }
+    .xp-track { height:2px; background:#9aa8a53a; border:0; border-radius:0; margin-top:4px; }
+    .xp-fill { background:#bbb9dc; box-shadow:none; }
+    .hud-btn { width:38px; min-height:44px; padding:0 2px; border:0; border-radius:0; background:none; color:var(--book-white); text-shadow:var(--book-shadow); font-size:12px; }
+    #active-bar { bottom:max(13px,env(safe-area-inset-bottom)); right:12px; gap:4px; }
+    .act-row { gap:6px; }
+    #active-bar :is(.skill-btn,#btn-overdrive) {
+      width:clamp(46px,13vw,58px); height:clamp(46px,13vw,58px);
+      min-width:44px; min-height:44px;
+      background:#202638bf; border:1px solid #b3abc580; box-shadow:0 3px 0 #15192699;
+      color:var(--book-white); text-shadow:var(--book-shadow);
+    }
+    #active-bar :is(.skill-btn,#btn-overdrive).ready { color:#ffe0ad; background:#59473dcc;border-color:#e9c291;box-shadow:0 3px 0 #241f30; }
+    #active-bar :is(.si,.od-ico) { font-family:var(--book-serif);font-size:18px; font-variant-emoji:text;line-height:1; }
+    #active-bar :is(.st,.od-txt) { font:550 9px/1.25 system-ui,sans-serif; margin-top:3px; }
+    #toast,#briefing-banner,#jackpot-banner {
+      width:max-content; max-width:calc(100% - 32px); border-radius:3px; border:1px solid var(--book-rule);
+      background:#232332e8; color:var(--book-white);box-shadow:0 3px 15px #0c0e17aa; text-shadow:none;
+    }
+    #toast { top:130px; padding:7px 10px; }
+    #briefing-banner {
+      top:130px; left:50%; right:auto; transform:translateX(-50%); padding:7px 14px;
+      border-left:2px solid #d5a775;
+    }
+    #briefing-banner .bf-time { font:520 9px/1.2 var(--book-mono); color:#e5ccab; }
+    #briefing-banner .bf-title { margin:2px 0; font:680 15px/1.2 var(--book-serif); text-shadow:none; }
+    #briefing-banner .bf-sub { font:500 10px/1.3 system-ui,sans-serif; color:#e4d7ca; }
+    #toast:not([hidden]) ~ #briefing-banner,
+    #jackpot-banner:not([hidden]) ~ #briefing-banner { display:none; }
+    #jackpot-banner { top:192px; }
+    #save-warning { top:auto;bottom:76px; }
+    @media (max-height:570px) {
+      #hud { padding-top:6px; }
+      .hud-row { padding-bottom:4px; }
+      #toast,#briefing-banner { top:126px; }
+      #jackpot-banner { top:187px; }
+    }
+
+    /* The pending card is deliberately a lavender draft, never a stamped final receipt. */
+    #screen-result { overflow:auto; gap:18px; }
+    #screen-result .res-bottom {
+      padding:clamp(9px,3.4vw,18px); margin-top:auto; color:#392c35;
+      background:#eadcc1; border:1px solid #fff1d7; outline:1px solid #6a505caa;
+      box-shadow:0 10px 35px #13111b99; border-radius:2px;
+    }
+    #screen-result.receipt-preview .res-bottom {
+      background:#2c293eeb; color:#ece6f2; border:1px dashed #d3bede; outline:0;
+    }
+    .receipt-state {
+      padding:4px 0 7px; border-bottom:1px dashed currentColor; align-self:stretch;text-align:left;
+      color:#685245; font:640 11px/1.4 var(--book-mono); letter-spacing:.11em;
+    }
+    .receipt-preview .receipt-state { color:#e0caed; }
+    #screen-result .stat-strip { margin:0; gap:4px; }
+    #screen-result .stat-box {
+      min-width:0; color:inherit; background:none; border:0; box-shadow:none;
+      border-right:1px solid #99837875; padding:4px 2px; text-shadow:none;border-radius:0;
+    }
+    #screen-result .stat-box:last-child { border-right:0; }
+    #screen-result .stat-box :is(.k,.v) { color:inherit;text-shadow:none;overflow-wrap:anywhere; }
+    #screen-result .stat-box .v { font:700 clamp(13px,4vw,19px)/1.2 var(--book-mono); }
+    #screen-result .stat-box .k { font-size:10px; }
+    #screen-result .res-actions-row .gbtn { min-height:44px;border-radius:2px;font-size:13px;padding:7px 4px;box-shadow:none; }
+    @media (prefers-reduced-motion:reduce) {
+      *,*::before,*::after { animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important; }
+    }
   </style>
 </head>
 <body>
+  <main id="book-stage">
+    <aside class="book-margin" aria-label="故事封面">
+      <div class="book-volume">AFTER HOURS / VOL. 01</div>
+      <span class="book-side-title">夜半的<br>清扫手记</span>
+      <div class="book-line"></div>
+      <p>灯熄了，房子还醒着。<br>扫进月光里，绕过猫爪，在充电桩上收好这一晚的发现。</p>
+    </aside>
   <div id="app">
     <canvas id="game-canvas"></canvas>
 
@@ -589,31 +831,25 @@
     <div id="hud" hidden>
       <div class="hud-row">
         <div class="hp-wrap">
-          <span class="hp-label">HP</span>
+          <span class="hp-label hud-k">机身状态</span>
+          <output id="hud-life">—</output>
           <div class="hp-bar"><div class="hp-fill" id="hud-hp"></div></div>
         </div>
-        <div class="val-pill" id="hud-val">¥0</div>
-        <div class="hud-right">
-          <div class="safe-pill" id="hud-safe">🔒0/1</div>
-          <div class="timer-pill" id="hud-timer">潮:26s</div>
-        </div>
+        <div class="hud-dock"><span class="hud-k">撤离</span><output id="hud-dock">待开启</output></div>
+        <div class="hud-safe-reading"><span class="hud-k">已保底</span><output id="hud-safe-value">¥0</output></div>
       </div>
       <div class="xp-track"><div class="xp-fill" id="hud-xp"></div></div>
       <div class="hud-sub">
-        <span class="clean-pill" id="hud-clean">🧹 0% (35%★)</span>
-        <span id="hud-wave">第1波 · LV1</span>
-        <span id="hud-combo" style="color:var(--gold)"></span>
-        <div style="display:flex;gap:4px">
-          <button class="hud-btn" id="btn-mute">🔊</button>
-          <button class="hud-btn" id="btn-pause">⏸</button>
+        <div class="hud-brief"><span class="clean-pill" id="hud-clean">清扫 0%</span><span id="hud-wave">第1波 · LV1</span></div>
+        <div class="hud-side">
+          <span class="timer-pill" id="hud-timer">潮 26s</span><span class="val-pill" id="hud-val">随身 ¥0</span>
+          <span class="safe-pill" id="hud-safe">尘盒 0/1</span><span id="hud-combo"></span>
+        </div>
+        <div class="hud-buttons">
+          <button class="hud-btn" id="btn-mute" type="button" aria-label="切换静音">🔊</button>
+          <button class="hud-btn" id="btn-pause" type="button" aria-label="暂停清扫">Ⅱ</button>
         </div>
       </div>
-    </div>
-
-    <div id="briefing-banner" hidden>
-      <div class="bf-time">02:00 AM · 豪宅摸金行动</div>
-      <div class="bf-title">全屋大扫除 · 启动！</div>
-      <div class="bf-sub">主人刚睡熟，加油把全屋清扫到 100% 吧！</div>
     </div>
 
     <div id="save-warning" role="alert" hidden>存档写入失败，刷新或关闭会丢失未保存进度</div>
@@ -623,20 +859,25 @@
       <div class="jt-main" id="jt-name">24K 纯金猫罐头</div>
       <div class="jt-val" id="jt-val">+¥28,000</div>
     </div>
+    <div id="briefing-banner" hidden>
+      <div class="bf-time">02:00 AM · 豪宅摸金行动</div>
+      <div class="bf-title">全屋大扫除 · 启动！</div>
+      <div class="bf-sub">主人刚睡熟，加油把全屋清扫到 100% 吧！</div>
+    </div>
 
     <!-- 3 Tactile Active Buttons -->
     <div id="active-bar" hidden>
       <div class="act-row">
         <button class="skill-btn" id="btn-clone" title="Q: 召唤辅助分身">
-          <span class="si">🤖</span>
+          <span class="si">双</span>
           <span class="st" id="clone-txt">分身</span>
         </button>
         <button class="skill-btn giant" id="btn-giant" title="E: 巨无霸变身">
-          <span class="si">🍄</span>
+          <span class="si">大</span>
           <span class="st" id="giant-txt">变大×1</span>
         </button>
         <button id="btn-overdrive" title="Space: 过载清屏">
-          <span class="od-ico">⚡</span>
+          <span class="od-ico">闪</span>
           <span class="od-txt" id="od-txt">0%</span>
         </button>
       </div>
@@ -654,8 +895,9 @@
         <!-- Tab 1: Home / Play (Decluttered + Dynamic Map Backdrop + Map Card Carousel!) -->
         <div class="lobby-page" id="page-home">
           <div class="game-logo">
-            <div class="logo-badge">ROOMBA RAID · 零带入搜打撤</div>
+            <div class="logo-badge">ROOMBA RAID / 夜巡手记</div>
             <div class="logo-title">半夜扫地机</div>
+            <p class="logo-sub">一间房子熄灯以后</p>
             <button class="pilot-pill" id="btn-quick-garage" style="margin-top:8px">
               <span class="eq-name" id="home-eq-name">🤖 经典暴富号 · 🌱俏皮呆毛</span>
               <span class="eq-edit">换装</span>
@@ -670,7 +912,7 @@
             <div id="map-desc" style="font-size:11px;font-weight:800;color:#ffe58f;text-align:center;text-shadow:0 1.5px 0 #141126"></div>
 
             <div class="play-cta-row">
-              <button class="gbtn gbtn-play" id="btn-play">⚡ 开始清扫</button>
+              <button class="gbtn gbtn-play" id="btn-play">开始这晚的清扫</button>
               <button class="daily-toggle" id="mode-daily-toggle" title="切换今日同图榜 / 每次随机户型">
                 <span style="font-size:16px" id="mode-ico">🎲</span>
                 <span id="mode-lbl">随机户型</span>
@@ -710,10 +952,10 @@
       </div>
 
       <div class="nav-bar">
-        <button class="nav-btn active" data-nav="home"><span class="ni">🏠</span>大厅</button>
-        <button class="nav-btn" data-nav="garage"><span class="ni">🔧</span>车库</button>
-        <button class="nav-btn" data-nav="talents"><span class="ni">⚡</span>天赋</button>
-        <button class="nav-btn" data-nav="codex"><span class="ni">📖</span>图鉴</button>
+        <button class="nav-btn active" data-nav="home"><span class="ni" aria-hidden="true">01</span>大厅</button>
+        <button class="nav-btn" data-nav="garage"><span class="ni" aria-hidden="true">02</span>车库</button>
+        <button class="nav-btn" data-nav="talents"><span class="ni" aria-hidden="true">03</span>天赋</button>
+        <button class="nav-btn" data-nav="codex"><span class="ni" aria-hidden="true">04</span>图鉴</button>
       </div>
     </div>
 
@@ -755,6 +997,7 @@
       </div>
 
       <div class="res-bottom">
+        <div id="receipt-state" class="receipt-state">今晚的清扫小票</div>
         <div class="star-row" id="res-stars"><span>★</span><span>★</span><span>★</span></div>
         <div class="chest-row" id="res-chests"></div>
 
@@ -812,6 +1055,17 @@
       </div>
     </div>
   </div>
+    <aside class="book-margin book-aside" aria-label="操作索引">
+      <div class="book-volume">FIELD NOTES / 01</div>
+      <div class="book-line"></div>
+      <dl>
+        <div><dt>移动</dt><dd>WASD / ↑ ↓ ← →</dd></div>
+        <div><dt>辅助分身 / 巨化</dt><dd>Q / E</dd></div>
+        <div><dt>过载 / 暂停</dt><dd>SPACE / ESC</dd></div>
+      </dl>
+      <p>桌底漏出的暖光，是可搜的暗格。等充电触点亮满再离场。</p>
+    </aside>
+  </main>
   <!-- GAME_BUNDLE -->
 </body>
 </html>

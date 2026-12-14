@@ -69,7 +69,9 @@ document.getElementById("page-home").style.backgroundImage = `url(${POSTERS.lobb
 
 const save = loadSave(DEFAULT_SAVE);
 function writeSave(data) {
-  document.getElementById("save-warning").hidden = persistSave(data);
+  const persisted = persistSave(data);
+  document.getElementById("save-warning").hidden = persisted;
+  return persisted;
 }
 
 const urlCtx = parseUrlContext();
@@ -88,6 +90,20 @@ let lastTs = 0;
 
 // UI refs
 const hudEl = document.getElementById("hud");
+const hud = {
+  hp: document.getElementById("hud-hp"), life: document.getElementById("hud-life"),
+  dock: document.getElementById("hud-dock"), safeValue: document.getElementById("hud-safe-value"),
+  haul: document.getElementById("hud-val"), safeSlots: document.getElementById("hud-safe"),
+  clean: document.getElementById("hud-clean"), wave: document.getElementById("hud-wave"),
+  combo: document.getElementById("hud-combo"), timer: document.getElementById("hud-timer"),
+  xp: document.getElementById("hud-xp"),
+};
+const receiptState = document.getElementById("receipt-state");
+let hudRunId, hudCargoCount, hudSlots;
+function setHudText(el, value) { if (el.textContent !== value) el.textContent = value; }
+function setHudWidth(el, value) { if (el.style.width !== value) el.style.width = value; }
+function setHudClass(el, name, on) { if (el.classList.contains(name) !== on) el.classList.toggle(name, on); }
+
 const toastEl = document.getElementById("toast");
 const briefingEl = document.getElementById("briefing-banner");
 const jackpotEl = document.getElementById("jackpot-banner");
@@ -1641,6 +1657,9 @@ function finishRun(extracted, declineRevive = false) {
   const { runId } = state;
   const preview = !extracted && !state.revivedOnce && !declineRevive;
   state.awaitingRevive = preview;
+  receiptState.textContent = preview ? "暂挂 / 尚未入账" : "夜巡小票 / 已入账";
+  screenResult.classList.toggle("receipt-preview", preview);
+
   state.phase = "ended";
   sfx.setUrgent(false);
   sfx.setFever(false);
@@ -1674,7 +1693,7 @@ function finishRun(extracted, declineRevive = false) {
     save.runsPlayed += 1;
     save.bestStars = Math.max(stars, save.bestStars);
     if (extracted) save.bestRunValue = Math.max(earned, save.bestRunValue);
-    writeSave(save);
+    if (!writeSave(save)) receiptState.textContent = "夜巡小票 / 存档写入失败";
   }
 
   // Multi-Poster Settlement Pool (3★ Perfect Clean / Clutch Low-HP Escape / Standard Victory / Defeat!)
@@ -2203,7 +2222,7 @@ function update(rawDt) {
       if (state.dock.tickAcc >= 0.45) {
         state.dock.tickAcc = 0;
         sfx.playExtractTick(state.dock.progress);
-        spawnRing(state.dock.x, state.dock.y, 30, 120, "#39ff88", 4, 0.26);
+        if (state.layout.mapId !== "living") spawnRing(state.dock.x, state.dock.y, 30, 120, "#39ff88", 4, 0.26);
       }
       if (state.dock.progress >= 1) {
         finishRun(true);
@@ -2260,7 +2279,7 @@ function update(rawDt) {
       paw.timer = 0.58;
       state.shake = Math.max(state.shake, 0.65);
       sfx.playCatSlam();
-      spawnRing(paw.x, paw.y, 16, paw.radius * 1.4, "#ff4c76", 7, 0.34);
+      // The painter holds the paw contact pose without pausing gameplay.
 
       if (Math.hypot(p.x - paw.x, p.y - paw.y) < paw.radius + p.r * 0.55) {
         if (isUnderHiddenCover(state.layout, p.x, p.y)) {
@@ -2531,45 +2550,50 @@ function update(rawDt) {
     if (tx.life <= 0) state.texts.splice(i, 1);
   }
 
-  // Sync HUD
-  document.getElementById("hud-hp").style.width = `${Math.max(0, (p.hp / p.maxHp) * 100)}%`;
-  document.getElementById("hud-val").textContent = `¥${Math.round(getTotalRunValue()).toLocaleString()}`;
+  // Presentation reads actual values. No duplicate settlement or safety logic.
+  setHudWidth(hud.hp, `${Math.round(Math.max(0,p.hp / p.maxHp) * 100)}%`);
+  setHudText(hud.life,`${Math.max(0,Math.ceil(p.hp))} / ${p.maxHp}`);
   const lockedCount = Math.min(save.safeBoxSlots, state.bagLoot.length);
-  document.getElementById("hud-safe").textContent = `🔒${lockedCount}/${save.safeBoxSlots}`;
-  const timerEl = document.getElementById("hud-timer");
-  if (state.wavePhase === "breather") {
-    timerEl.textContent = `✨喘息:${Math.max(1, Math.ceil(state.breatherTimer))}s`;
-    timerEl.classList.remove("urgent");
-    timerEl.style.color = "#39ff88";
-  } else {
-    const sec = Math.max(0, Math.ceil(state.hordeTimer));
-    timerEl.textContent = `潮:${sec}s`;
-    timerEl.classList.toggle("urgent", sec <= 5);
-    timerEl.style.color = "";
+  if (hudRunId !== state.runId || hudCargoCount !== state.bagLoot.length || hudSlots !== save.safeBoxSlots) {
+    hudRunId = state.runId;
+    hudCargoCount = state.bagLoot.length;
+    hudSlots = save.safeBoxSlots;
+    setHudText(hud.safeValue, `¥${getSafeBoxValueAndItems().safeVal.toLocaleString()}`);
+    setHudText(hud.safeSlots, `尘盒 ${lockedCount}/${save.safeBoxSlots}`);
   }
-  document.getElementById("hud-xp").style.width = `${Math.min(100, (p.xp / p.xpNext) * 100)}%`;
-
-  const cleanEl = document.getElementById("hud-clean");
+  setHudText(hud.haul,`随身 ¥${Math.round(getTotalRunValue()).toLocaleString()}`);
+  const docking = state.dock.active && Math.hypot(p.x - state.dock.x, p.y - state.dock.y) <= state.dock.radius;
+  setHudText(hud.dock,docking ? `接触中 ${Math.round(state.dock.progress*100)}%` : state.dock.active ? "归桩可撤" : "清扫 35% 开启");
+  setHudClass(hud.dock,"is-open",state.dock.active);
+  setHudClass(hud.dock,"is-docking",docking);
+  if (state.wavePhase === "breather") {
+    setHudText(hud.timer,`喘息 ${Math.max(1,Math.ceil(state.breatherTimer))}s`);
+    setHudClass(hud.timer,"urgent",false);
+  } else {
+    const sec = Math.max(0,Math.ceil(state.hordeTimer));
+    setHudText(hud.timer,`潮 ${sec}s`);
+    setHudClass(hud.timer,"urgent",sec<=5);
+  }
+  setHudWidth(hud.xp,`${Math.min(100,Math.round(p.xp / p.xpNext * 100))}%`);
   const pct = state.cleanTracker.percent;
-  cleanEl.textContent = pct >= 100 ? "★★★ 100%!" : pct >= 70 ? `★★ ${pct}%` : pct >= 35 ? `★ ${pct}%` : `🧹 ${pct}% (35%★)`;
-  cleanEl.classList.toggle("done", pct >= 35);
-
-  document.getElementById("hud-wave").textContent = `第${state.wave}波 · LV${p.lv}`;
-  document.getElementById("hud-combo").textContent = p.slimeDebuff > 0 ? "🧋减速中" : state.fever > 0 ? "🔥FEVER" : state.combo >= 5 ? `${state.combo}连击` : "";
+  setHudText(hud.clean,`清扫 ${pct}%${pct>=100 ? " · ★★★" : pct>=70 ? " · ★★" : pct>=35 ? " · ★" : ""}`);
+  setHudClass(hud.clean,"done",pct>=35);
+  setHudText(hud.wave,`波次 ${state.wave} · LV${p.lv}`);
+  setHudText(hud.combo,p.slimeDebuff > 0 ? "减速中" : state.fever > 0 ? "连扫热机" : state.combo >= 5 ? `连扫 ${state.combo}` : "");
 
   const ready = p.charge >= 100;
-  btnOverdrive.classList.toggle("ready", ready);
-  odTxt.textContent = p.overdrive > 0 ? "暴走中!" : ready ? "过载清屏!" : `${Math.floor(p.charge)}%`;
+  setHudClass(btnOverdrive,"ready",ready);
+  setHudText(odTxt,p.overdrive > 0 ? "过载中" : ready ? "过载" : `${Math.floor(p.charge)}%`);
 
   const cloneReady = p.cloneCd <= 0;
-  btnClone.classList.toggle("ready", cloneReady);
-  cloneTxt.textContent = cloneReady ? "分身" : `${Math.ceil(p.cloneCd)}s`;
+  setHudClass(btnClone,"ready",cloneReady);
+  setHudText(cloneTxt,cloneReady ? "分身" : `${Math.ceil(p.cloneCd)}s`);
 
   const giantReady = p.giant <= 0 && p.giantCharges > 0;
   const giantAd = p.giant <= 0 && p.giantCharges <= 0 && !p.giantAdUsed;
-  btnGiant.classList.toggle("ready", giantReady);
-  btnGiant.classList.toggle("ad-refill", giantAd);
-  giantTxt.textContent = p.giant > 0 ? `${Math.ceil(p.giant)}s` : giantReady ? `变大×${p.giantCharges}` : giantAd ? "▶补1次" : "已用完";
+  setHudClass(btnGiant,"ready",giantReady);
+  setHudClass(btnGiant,"ad-refill",giantAd);
+  setHudText(giantTxt,p.giant > 0 ? `${Math.ceil(p.giant)}s` : giantReady ? `变大×${p.giantCharges}` : giantAd ? "补 1 次" : "已用完");
 }
 
 // Inputs & Navigation
@@ -2718,12 +2742,13 @@ document.getElementById("btn-mute").onclick = (e) => {
   e.target.textContent = sfx.muted ? "🔇" : "🔊";
 };
 
+const bookMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 function loop(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
   lastTs = ts;
   if (state && state.phase !== "ended") {
     update(dt);
-    renderGame(ctx, state, vw, vh);
+    renderGame(ctx, state, vw, vh, { reducedMotion: !!bookMotion?.matches, frameDt: dt });
   }
   requestAnimationFrame(loop);
 }

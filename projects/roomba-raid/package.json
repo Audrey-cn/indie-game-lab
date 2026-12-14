@@ -6,6 +6,7 @@
   "description": "Roomba Raid — Mobile-first casual roguelite extraction mini-game (Canvas 2D, WeChat Mini Game & Web ready)",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "qa:wave1": "node scripts/check-wave1-layout.mjs",
     "build": "node scripts/build.mjs"
   },
   "devDependencies": {

@@ -232,6 +232,7 @@ test("blocked writes leave play available with a visible warning", () => {
   game.finishRun(true);
   assert.equal(game.save.runsPlayed, 1);
   assert.equal(get("save-warning").hidden, false);
+  assert.match(get("receipt-state").textContent, /存档写入失败/);
 });
 
 test("short viewport scales to logical canvas; second pointer cannot steal control", () => {
