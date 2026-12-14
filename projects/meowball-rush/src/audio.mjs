@@ -1,157 +1,219 @@
-// Meowball Rush v1.1.0 — Dual BGM (Warm Lobby Sunflower Valley + Upbeat Gameplay Bouncy Hamster) with Crossfade & Combo Star Chimes
+// The embedded lobby and course themes remain the musical clock.
 import gameBgmUrl from "./assets/bgm-bouncy.m4a";
 import lobbyBgmUrl from "./assets/bgm-lobby.m4a";
+
+const surfaceVoice = kind => kind === 'water' ? 'water'
+  : kind === 'ice' || kind === 'ice_ramp' ? 'ice'
+  : ['wood', 'ramp', 'trough', 'elevator'].includes(kind) ? 'wood' : 'soft';
 
 class MeowAudio {
   constructor() {
     this.ctx = null;
     this.master = null;
-    this.reverbSend = null;
     this.muted = false;
-    this.gameAudio = null;
-    this.lobbyAudio = null;
-    this.activeMode = "none"; // "lobby" | "game" | "none"
-    this.fades = new Map();
-    this.trackIndex = 0;
-    this.paused = false;
+    this.activeMode = "none";
+    this.paused = this.away = this.ducked = false;
+    this.voices = new Set();
+    // In a restored page, pageshow may precede visibilitychange or vice versa.
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => this._sync());
+      window.addEventListener('pagehide', () => { this.away = true; this._sync(); });
+      window.addEventListener('pageshow', () => { this.away = false; this._sync(); });
+    }
+  }
+
+  get blocked() {
+    return this.muted || this.paused || this.away ||
+      (typeof document !== 'undefined' && document.hidden);
   }
 
   unlock() {
     if (!this.ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      this.ctx = new AC();
-
-      const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -16;
-      comp.ratio.value = 4;
-
+      try { this.ctx = new AC(); } catch { return; }
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.42;
-      this.master.connect(comp);
-      comp.connect(this.ctx.destination);
-
-      const rev = this.ctx.createConvolver();
-      const len = Math.floor(this.ctx.sampleRate * 1.1);
+      this.master.gain.value = .42;
+      const len = Math.floor(this.ctx.sampleRate * .75);
       const ir = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
       for (let c = 0; c < 2; c++) {
         const d = ir.getChannelData(c);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.7) * 0.4;
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2.7 * .4;
       }
-      rev.buffer = ir;
+      this.impulse = ir;
       this.reverbSend = this.ctx.createGain();
-      this.reverbSend.gain.value = 0.25;
-      this.reverbSend.connect(rev);
-      rev.connect(this.master);
+      this.reverbSend.gain.value = .25;
     }
-    if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
+    if (this.ctx.state === "suspended" && !this.blocked) this.ctx.resume().catch(()=>{});
   }
 
-  _ensureAudios() {
-    if (!this.lobbyAudio) {
-      this.lobbyAudio = new Audio(lobbyBgmUrl);
-      this.lobbyAudio.loop = true;
-      this.lobbyAudio.volume = 0.001;
-    }
-    if (!this.gameAudio) {
-      this.gameAudio = new Audio(gameBgmUrl);
-      this.gameAudio.loop = true;
-      this.gameAudio.volume = 0.001;
-    }
+  _watch(source) {
+    this.voices.add(source);
+    source.onended = () => { source.disconnect(); this.voices.delete(source); };
   }
 
-  _fadeAudio(audioEl, targetVol, durationMs = 1100, pauseAtZero = false) {
-    if (!audioEl) return;
-    const prevRaf = this.fades.get(audioEl);
-    if (prevRaf) cancelAnimationFrame(prevRaf);
-    const startVol = audioEl.volume;
-    const endVol = this.muted ? 0 : Math.max(0, Math.min(1, targetVol));
-    const startTs = performance.now();
-    const step = (now) => {
-      const t = Math.min(1, (now - startTs) / Math.max(16, durationMs));
-      const ease = t * (2 - t);
-      audioEl.volume = Math.max(0, Math.min(1, startVol + (endVol - startVol) * ease));
-      if (t < 1) {
-        this.fades.set(audioEl, requestAnimationFrame(step));
-      } else {
-        this.fades.delete(audioEl);
-        if (pauseAtZero && audioEl.volume <= 0.008) audioEl.pause();
-      }
+  // A compressor has lookahead and a convolver has a tail. Disconnecting the
+  // old return as well as stopping future sources prevents either leaking
+  // into an immediate restart. The AudioContext and impulse buffer are shared.
+  _cut() {
+    cancelAnimationFrame(this.fade);
+    for (const el of [this.gameAudio, this.lobbyAudio]) {
+      if (el) { el.pause(); el.volume = 0; }
+    }
+    for (const voice of this.voices) { voice.stop(); voice.disconnect(); }
+    this.voices.clear();
+    this.master?.disconnect();
+    this.reverbSend?.disconnect();
+    this.room?.disconnect();
+    this.compressor?.disconnect();
+    this.nextGrain = this.nextLanding = 0;
+    this.accent = null;
+  }
+
+  _swell(target) {
+    cancelAnimationFrame(this.fade);
+    const el = this.activeMode === 'lobby' ? this.lobbyAudio : this.gameAudio;
+    const start = performance.now(), volume = el.volume;
+    const step = now => {
+      const t = Math.min(1, Math.max(0, (now-start)/350));
+      el.volume = volume + (target-volume) * t * (2-t);
+      if (t<1) this.fade = requestAnimationFrame(step);
     };
-    this.fades.set(audioEl, requestAnimationFrame(step));
+    this.fade = requestAnimationFrame(step);
+  }
+
+  _sync() {
+    this._cut();
+    if (this.blocked || this.activeMode === 'none') return;
+    this.unlock();
+    if (this.ctx) {
+      this.epoch = this.ctx.currentTime;
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -16;
+      this.compressor.ratio.value = 4;
+      this.master.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+      this.room = this.ctx.createConvolver();
+      this.room.buffer = this.impulse;
+      this.reverbSend.connect(this.room);
+      this.room.connect(this.master);
+    }
+    const lobby = this.activeMode === 'lobby';
+    const el = lobby ? this.lobbyAudio : this.gameAudio;
+    el.play().catch(()=>{});
+    this._swell(lobby ? .30 : this.ducked ? .14 : .34);
   }
 
   setMuted(flag) {
-    this.muted = flag;
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(flag ? 0 : 0.42, this.ctx.currentTime, 0.03);
-    if (this.activeMode === "lobby" && this.lobbyAudio) {
-      this._fadeAudio(this.lobbyAudio, flag ? 0 : 0.30, 300);
-    } else if (this.activeMode === "game" && this.gameAudio) {
-      this._fadeAudio(this.gameAudio, flag ? 0 : (this.paused ? 0.12 : 0.34), 300);
-    }
-  }
-
-  // Warm Storybook Lobby BGM (Crossfades smoothly from Game BGM!)
-  playLobbyBgm() {
-    this.unlock();
-    this._ensureAudios();
-    this.activeMode = "lobby";
-    this.paused = false;
-    if (this.gameAudio && !this.gameAudio.paused) {
-      this._fadeAudio(this.gameAudio, 0, 1400, true);
-    }
-    if (this.lobbyAudio.paused) {
-      this.lobbyAudio.volume = 0.001;
-      this.lobbyAudio.play().catch(() => {});
-    }
-    this._fadeAudio(this.lobbyAudio, 0.30, 1400, false);
-  }
-
-  // Upbeat Gameplay BGM (Seamless swell between stages — never abruptly cuts!)
-  startBgm(trackIndex = 0) {
-    this.unlock();
-    this._ensureAudios();
-    this.trackIndex = trackIndex;
-    this.activeMode = "game";
-    this.paused = false;
-    if (this.lobbyAudio && !this.lobbyAudio.paused) {
-      this._fadeAudio(this.lobbyAudio, 0, 1100, true);
-    }
-    const baseRate = trackIndex >= 7 ? 1.04 : trackIndex >= 4 ? 1.02 : 1.0;
-    this.gameAudio.playbackRate = baseRate;
-    const wasPaused = this.gameAudio.paused;
-    if (wasPaused) {
-      this.gameAudio.volume = 0.001;
-      this.gameAudio.play().catch(() => {});
-    }
-    this._fadeAudio(this.gameAudio, 0.34, wasPaused ? 1200 : 800, false);
-  }
-
-  // Gentle Volume Ducking on Stage Clear (keeps musical flow alive into Next Stage!)
-  duckForResult() {
-    if (!this.gameAudio || this.gameAudio.paused) return;
-    this._fadeAudio(this.gameAudio, 0.14, 900, false);
+    if (this.muted !== flag) { this.muted = flag; this._sync(); }
   }
 
   setPaused(flag) {
-    this.paused = flag;
-    if (!this.gameAudio || this.activeMode !== "game") return;
-    this._fadeAudio(this.gameAudio, flag ? 0.11 : 0.34, 420, false);
+    if (this.paused !== flag) { this.paused = flag; this._sync(); }
   }
 
-  updateSpeed(speedRatio = 0) {
-    if (!this.gameAudio || this.paused || this.activeMode !== "game") return;
-    const base = this.trackIndex >= 7 ? 1.04 : this.trackIndex >= 4 ? 1.02 : 1.0;
-    const targetRate = base + Math.min(0.06, Math.max(0, speedRatio) * 0.06);
-    this.gameAudio.playbackRate += (targetRate - this.gameAudio.playbackRate) * 0.08;
+  _theme(mode) {
+    if (!this.lobbyAudio) {
+      this.lobbyAudio = new Audio(lobbyBgmUrl);
+      this.gameAudio = new Audio(gameBgmUrl);
+      this.lobbyAudio.loop = this.gameAudio.loop = true;
+    }
+    this.activeMode = mode;
+    this.paused = this.ducked = false;
+    this._sync();
+  }
+
+  playLobbyBgm() { this._theme('lobby'); }
+
+  startBgm(trackIndex = 0) {
+    this.trackIndex = trackIndex;
+    this.baseRate = trackIndex >= 7 ? 1.04 : trackIndex >= 4 ? 1.02 : 1;
+    this._theme('game');
+    this.gameAudio.playbackRate = this.baseRate;
+  }
+
+  duckForResult() {
+    this.ducked = true;
+    if (this.activeMode==='game' && !this.blocked) this._swell(.14);
   }
 
   stopBgm() {
-    if (this.gameAudio) this._fadeAudio(this.gameAudio, 0, 1000, true);
+    this.activeMode = 'none';
+    this._cut();
+  }
+
+  updateSpeed(speedRatio = 0, ball) {
+    if (this.blocked || this.activeMode !== 'game' || this.ducked) return;
+    const speed = Math.min(1, Math.max(0,speedRatio));
+    const song = this.gameAudio;
+    song.playbackRate += (this.baseRate + speed*.06 - song.playbackRate)*.08;
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    // Bouncy's first major transient is at ~94 ms, with a 130 BPM pulse.
+    // Poll only the next eighth from media time; a long frame skips missed
+    // notes rather than playing a burst. If AAC is missing, synths still play.
+    const now = this.ctx.currentTime;
+    const pos = song.error ? now-this.epoch : song.currentTime;
+    const slot = Math.floor((pos+.015)/(30/130));
+    const delay = (.094 + slot*(30/130) - pos) / (song.error ? 1 : song.playbackRate);
+    if (slot !== this.accent && delay >= -.035 && delay <= .11) {
+      this.accent = slot;
+      const beat = slot % 16;
+      const pitch = [466.16, 554.37, 698.46, 830.61, 932.33][(slot*3 + (slot>>3)) % 5];
+      const t = Math.max(0,delay);
+      const v = .075 + speed*.05;
+      if ([0,3,6].includes(this.trackIndex)) {
+        if ([0,3,6,10,14].includes(beat)) {
+          this.tone(pitch*1.015,pitch,.21,'triangle',v,t);
+          this.tone(pitch*2,pitch*2,.055,'sine',v*.54,t);
+        }
+      } else if (this.trackIndex < 6) {
+        if ([0,2,5,8,11,14].includes(beat)) {
+          const f = beat%4 ? 680 : 405;
+          this.tone(f,f*.73,.063,'triangle',v*1.3,t);
+          this.tone(f*1.65,f*1.2,.032,'sine',v,t+.009);
+        }
+      } else if ([0,6,12].includes(beat)) {
+        this.bell(pitch*2,.84,v*.68,t);
+        this.bell(pitch*3,.45,v*.22,t+.071);
+      }
+    }
+    if (!ball?.grounded || ball.fallRecovery || ball.popTimer>0 || speed<.025 || now<this.nextGrain) return;
+    const tangent = ball.routeTangent;
+    const slip = tangent ? Math.min(1,Math.abs(ball.vx*tangent.z - ball.vz*tangent.x)/7) : 0;
+    const v = .02 + .055*speed + slip*.10;
+    const material = surfaceVoice(ball.surfaceKind);
+    const gap = .18 - speed*.106;
+    this.nextGrain = now+gap;
+    if (material === 'ice') {
+      this.noiseBurst(gap*1.4, v*.57, 4100-slip*2100, true);
+      if (slip>.25) this.tone(1180+470*slip,960,.12,'sine',.045*slip);
+    } else if (material === 'water') {
+      this.noiseBurst(gap*1.45,v,950+800*slip);
+      this.tone(260,430+240*speed,.094,'sine',v*.45);
+    } else if (material === 'wood') {
+      this.noiseBurst(gap,v,500+900*slip);
+      this.tone(168+speed*80,98,.049,'triangle',v*.66);
+    } else this.noiseBurst(gap*1.35,v*.7,720+480*slip);
+  }
+
+  playLanding(kind, impact) {
+    if (!this.ctx || this.blocked || !Number.isFinite(impact) || impact<.75 || this.ctx.currentTime<this.nextLanding) return;
+    this.nextLanding = this.ctx.currentTime+.085;
+    const v = .15 + .85*Math.min(1,impact/11);
+    switch(surfaceVoice(kind)) {
+      case 'wood': this.playWoodThud(impact);break;
+      case 'water': this.playSplash(impact);break;
+      case 'ice':
+        this.noiseBurst(.12,.11*v,3600,true);
+        this.bell(1490,.10+.18*v,.113*v); this.bell(2180,.18,.065*v,.022);
+        break;
+      default:
+        this.noiseBurst(.096,.17*v,850); this.tone(112,60,.085,'sine',.168*v);
+    }
   }
 
   bell(freq, dur = 0.55, vol = 0.08, delay = 0) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.blocked || this.activeMode === 'none') return;
     const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const mod = this.ctx.createOscillator();
@@ -171,14 +233,16 @@ class MeowAudio {
     osc.connect(amp);
     amp.connect(this.master);
     if (this.reverbSend) amp.connect(this.reverbSend);
+    this._watch(osc);
     osc.start(now);
+    this._watch(mod);
     mod.start(now);
     osc.stop(now + dur + 0.03);
     mod.stop(now + dur + 0.03);
   }
 
   tone(f0, f1, dur, type = "sine", vol = 0.14, delay = 0) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.blocked || this.activeMode === 'none') return;
     const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
@@ -190,6 +254,7 @@ class MeowAudio {
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     osc.connect(g);
     g.connect(this.master);
+    this._watch(osc);
     osc.start(now);
     osc.stop(now + dur + 0.03);
   }
@@ -237,27 +302,28 @@ class MeowAudio {
   }
 
   noiseBurst(duration, volume, cutoff, highpass = false) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.blocked || this.activeMode === 'none') return;
     const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * duration, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 1.6;
     const source = this.ctx.createBufferSource(); source.buffer = buffer;
     const filter = this.ctx.createBiquadFilter(); filter.type = highpass ? 'highpass' : 'lowpass'; filter.frequency.value = cutoff;
     const gain = this.ctx.createGain(); gain.gain.value = volume;
-    source.connect(filter); filter.connect(gain); gain.connect(this.master); source.start();
-    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); };
+    source.connect(filter); filter.connect(gain); gain.connect(this.master); this._watch(source); source.start();
   }
 
-  playSplash() {
-    this.noiseBurst(0.48, 0.32, 1600);
-    this.tone(250, 65, 0.22, 'sine', 0.2);
-    [660, 880, 540].forEach((f, i) => this.bell(f, 0.12, 0.045, 0.07 + i * 0.045));
+  playSplash(impact=11) {
+    const v = .18+.82*Math.min(1,impact/11);
+    this.noiseBurst(.26+.22*v, .32*v, 1600);
+    this.tone(250, 65, 0.22, 'sine', 0.2*v);
+    [660, 880, 540].forEach((f, i) => this.bell(f, 0.12, .045*v, 0.07 + i * 0.045));
   }
 
-  playWoodThud() {
-    this.tone(145, 62, 0.18, 'triangle', 0.23);
-    this.tone(290, 120, 0.09, 'sine', 0.12);
-    this.noiseBurst(0.08, 0.08, 780);
+  playWoodThud(impact=11) {
+    const v = .18+.82*Math.min(1,impact/11);
+    this.tone(145, 62, .11+.07*v, 'triangle', .23*v);
+    this.tone(290, 120, 0.09, 'sine', 0.12*v);
+    this.noiseBurst(0.08,.08*v,780);
   }
 
   playLeafRustle() { this.noiseBurst(0.36, 0.16, 2200, true); }

@@ -44,8 +44,8 @@ const [{ text: bundle }] = result.outputFiles;
 const safeBundle = bundle.replace(/<\/script/gi, "<\\/script");
 const standalone = shell.replace(marker, () => `<script>\n${safeBundle}\n</script>`);
 const outPath = new URL("index.html", root);
-await writeFile(outPath, standalone, "utf8");
-
 const bytes = Buffer.byteLength(standalone);
+if (bytes > 15_000_000) throw new Error(`Offline artifact ${bytes} B exceeds 15,000,000 B`);
+await writeFile(outPath, standalone, "utf8");
 const gz = gzipSync(standalone, { level: 9 }).byteLength;
 console.log(`Built ${outPath.pathname}: ${(bytes / 1024).toFixed(1)} KB (gzip ${(gz / 1024).toFixed(1)} KB)`);

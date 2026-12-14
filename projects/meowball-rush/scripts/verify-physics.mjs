@@ -1602,6 +1602,25 @@ function driveCourse(track, { dt=1/120, speed=[2.9,2.75,3.3,3.6,4.1,5,5.4,6.2,6.
   }
   return {track:track.id,hz:Math.round(1/dt),cleared:!!h.state.cleared,pops:h.state.pops,seconds:+h.state.elapsed.toFixed(2),remaining:+h.state.timeLeft.toFixed(2),earnedTime:+(h.state.timeLeft+h.state.elapsed+(h.state.timePenaltyTotal||0)-track.bonusTime).toFixed(2),penalties:h.state.timePenaltyTotal||0,target,targets:points.length,chuteRides,launches,portals,portalIds,falls:h.events.filter(e=>e.type==='fall').length,cameraModes:[...cameraModes],end:{x:+h.b.x.toFixed(2),y:+h.b.y.toFixed(2),z:+h.b.z.toFixed(2)},events:h.events};
 }
+// Keep the full ten-stage runs below on their original primary path. Exercise
+// the optional route independently, starting on real floor 7 m before takeoff.
+// Only the controller waypoints, start and target differ: no teleport, reset,
+// simulated pickup, disabled hazards or modified floor data at the fork.
+check('W2 input-only: violet cloud takeoff, unguarded tangent and star bridge rejoin',()=>{
+  const t=TRACKS[8], flights=t.props.filter(p=>p.variant==='stargazer');
+  const out=t.routes.find(r=>r.id==='violet-meridian');
+  const approach=flights[0];
+  const fork={...t,start:{x:approach.x+7,y:approach.y+.62,z:approach.z},
+    finish:{...out.points.at(-1)},primaryPath:[
+      {id:approach.id,type:'launch'},{id:'observatory-tangent',type:'route'},
+      {id:flights[1].id,type:'launch'},{id:out.id,type:'route'}]};
+  return {runs:[25,60,120].map(hz=>{
+    const receipt=driveCourse(fork,{dt:1/hz});
+    assert(receipt.cleared && receipt.launches===2 && !receipt.falls && !receipt.pops,JSON.stringify(receipt));
+    return receipt;
+  })};
+});
+
 const rateArgument=process.argv.find(a=>a.startsWith('--route-hz='));
 const routeRates=rateArgument?[Number(rateArgument.split('=')[1])]:[120,60,25];
 for(const hz of routeRates)assert(hz>=25 && hz<=240,'route rate must be25..240Hz');

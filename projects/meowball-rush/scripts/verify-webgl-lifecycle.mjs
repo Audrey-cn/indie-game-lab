@@ -66,13 +66,22 @@ try {
   // Compare identical camera poses; a new stage can warm up additional shared assets.
   for (const sample of restarts.slice(1)) assert.deepEqual(sample,restarts[0]);
   const stages = [];
-  // Prime the second map's GLBs and the lobby view before measuring
-  // identical return paths. The initial 20 restarts above need no warmup.
-  for (let cycle=0; cycle<4; cycle++) for (const selector of ['[data-flagship-track="4"]','#btn-tourney']) {
-    await click('#btn-pause-lobby');
-    stages.push(await run(selector));
+  // GLB texture decode/upload is asynchronous. A cold map can finish one
+  // reusable texture after the first couple of visits on a loaded host.
+  // Detect a plateau, then require four equal successive visits per map.
+  // Eight cycles is a hard bound: a growing leak cannot pass as warmup.
+  const keys = ['Buffer','Texture','Program','VertexArray'];
+  const same = (a,b) => keys.every(key => a[key] === b[key]);
+  let plateau = false;
+  for (let cycle=0; cycle<8 && !plateau; cycle++) {
+    for (const selector of ['[data-flagship-track="4"]','#btn-tourney']) {
+      await click('#btn-pause-lobby');
+      stages.push(await run(selector));
+    }
+    const tail=stages.slice(-8);
+    plateau=tail.length===8 && tail.every((sample,i)=>same(sample,tail[i%2]));
   }
-  for (let i=4;i<stages.length;i++) assert.deepEqual(stages[i],stages[i-2]);
+  assert(plateau, 'cross-stage WebGL counters never stabilized: ' + JSON.stringify(stages));
   assert.deepEqual(requests,[]);
   assert.deepEqual(errors,[]);
   console.log({restarts:restarts.length,steady:restarts[0],stages,pauseDraws:0,errors,requests});

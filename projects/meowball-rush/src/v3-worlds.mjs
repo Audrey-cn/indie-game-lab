@@ -1,5 +1,6 @@
 // v3 blueprint scenery. All navigable surfaces use the exact authored floor points.
 import * as THREE from 'three';
+import { trainCenter } from './portal-runtime.mjs';
 import { keepShared, releaseOwned } from './scene-resources.mjs';
 import { getRouteFrame, getRouteRibbonRows, getChuteShellRows, getCompanionChute, prepareRouteGeometry, nearestRouteSurface, getRibbonBoundarySegments, samplePath, polylineLength } from './course-math.mjs';
 import { routeRibbonGeometry, chuteShellGeometry, routeBodyGeometry, surfaceOverlayGeometry } from './course-geometry.mjs';
@@ -773,14 +774,15 @@ function flagshipCosmos(track,parent,dynamic) {
       }
       if(!carriage)mesh(car,new THREE.CylinderGeometry(.22,.25,.7,10),mat(0xcca2bd),0,1.45,.7);
     }
-    const path=trainRoute.points.map((p,i)=>{const f=frame(trainRoute.points,i);return{x:p.x+f.nx*(trainRoute.width/2+2.2),y:p.y,z:p.z+f.nz*(trainRoute.width/2+2.2)};});
+    const crossing=track.crossing;
+    const path=crossing ? Array.from({length:33},(_,i)=>({x:crossing.x,y:crossing.y,z:crossing.z+(i/16-1)*(crossing.amplitude+4)})) : trainRoute.points.map((p,i)=>{const f=frame(trainRoute.points,i);return{x:p.x+f.nx*(trainRoute.width/2+2.2),y:p.y,z:p.z+f.nz*(trainRoute.width/2+2.2)};});
     for(const side of [-1,1]){
       const rail=path.map((p,i)=>{const f=frame(path,i);return{x:p.x+f.nx*.58*side,y:p.y+.07,z:p.z+f.nz*.58*side};});
       lineTube(g,rail,.045,0xb4997c);
     }
     const ties=Math.max(1,Math.floor(path.length/32));
     for(let i=0;i<path.length;i+=ties){const p=path[i],f=frame(path,i);rod(g,{x:p.x-f.nx*.85,y:p.y-.02,z:p.z-f.nz*.85},{x:p.x+f.nx*.85,y:p.y-.02,z:p.z+f.nz*.85},.10,0xd3b790);}
-    dynamic.toyTrains=[{mesh:train,points:path,length:polylineLength(path),wheels,speed:2.4}];
+    dynamic.toyTrains=[{mesh:train,points:path,length:polylineLength(path),wheels,speed:2.4,crossing}];
     const data=getRouteRibbonRows(trainRoute),stride=Math.max(1,Math.floor(data.rows.length/7));
     for(let i=0;i<data.rows.length;i+=stride){const p=trainRoute.points[i];for(const side of[-1,1])structure(box(g,0xc3a8bc,p.x+data.frames[i].nx*(trainRoute.width*.5+1)*side,p.y/2-2,p.z+data.frames[i].nz*(trainRoute.width*.5+1)*side,.7,p.y-3,.8,'toy-skyway-viaduct-pier'));}
   }
@@ -1341,7 +1343,13 @@ export function animateFairytaleScenery(dynamic,elapsed,dt) {
     }
   }
   for(const train of dynamic.toyTrains||[]){
-    // Oscillate along the separate toy rails, leaving the player's bridge free.
+    if(train.crossing){
+      const c=train.crossing,z=trainCenter(c,elapsed);
+      train.mesh.position.set(c.x,c.y,z+2.8);
+      for(const wheel of train.wheels)wheel.rotation.x=z/.32;
+      continue;
+    }
+    // Older independent toy rails stay purely decorative.
     const phase=elapsed*2*train.speed/train.length+Math.PI/2;
     const distance=(.5-.5*Math.cos(phase))*train.length;
     const p=samplePath(train.points,distance);train.mesh.position.set(p.x,p.y,p.z);

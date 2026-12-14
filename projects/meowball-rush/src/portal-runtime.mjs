@@ -5,6 +5,12 @@ import { alignDirectorToWarp } from './director.mjs';
 export const PORTAL_TIMING = Object.freeze({ flash: .45, steering: .45, cooldown: 1.1 });
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 
+// Centre of the middle carriage on the perpendicular crossing. Keep the
+// train facing along its axis: reversing a shuttle must not flip its body.
+export function trainCenter(c, elapsed) {
+  return c.z + c.amplitude * Math.sin(elapsed * 2 * Math.PI / c.period);
+}
+
 export function findPortalEntry(track, ball, previous = null) {
   if (ball.portalCooldown > 0 || ball.chuteRide || ball.launchAssist
     || ball.popTimer > 0 || ball.fallRecovery) return null;
@@ -20,7 +26,10 @@ export function findPortalEntry(track, ball, previous = null) {
 }
 
 export function capturePortal(ball, portal, director = null) {
-  const p = portal.exit, speed = clamp(p.speed ?? 7, 6, 8);
+  // Stage 09's blue mouth faces east. Carry lateral intent through the
+  // warp without changing its promised exit position, yaw or safe runway.
+  const p = portal.exit, bias = portal.approachSplit ? ball.z - portal.entry.z : 0;
+  const speed = clamp((p.speed ?? 7) + bias, 6, 8);
   const yaw = Math.atan2(Math.sin(p.yaw), Math.cos(p.yaw));
   Object.assign(ball, {
     x: p.x, y: p.y + ball.r + .04, z: p.z,

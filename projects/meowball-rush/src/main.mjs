@@ -7,7 +7,9 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
-import { CATS, TRACKS, migrateV3Save } from "./config.mjs";
+import { CATS, TRACKS } from "./config.mjs";
+import { migrateCareer, recordClear, recordsLabel } from './career.mjs';
+import { createTechnique, techniques } from './cat-skills.mjs';
 import { sfx } from "./audio.mjs";
 import { buildTrackScene, createKittyBall, createRainbowRibbon, getSideWallOpenings, getEndWallOpenings, animateFairytaleScenery, activateCheckpoint } from "./cel-builder.mjs";
 import { createDirector, updateDirector, cameraRelativeInput, triggerSetpiece, CAMERA_MODES } from './director.mjs';
@@ -72,9 +74,9 @@ function loadGlbModel(key, onReady) {
 const SAVE_KEY = "meowball_rush_save_v1";
 function loadSave() {
   try {
-    return migrateV3Save(JSON.parse(localStorage.getItem(SAVE_KEY) || "{}"));
+    return migrateCareer(JSON.parse(localStorage.getItem(SAVE_KEY) || "{}"));
   } catch {
-    return migrateV3Save();
+    return migrateCareer();
   }
 }
 function writeSave(s) {
@@ -381,7 +383,7 @@ function syncLobbyShowcase(cat) {
 
 function renderLobby() {
   document.getElementById("lobby-stars").textContent = `⭐ ${save.totalStars}`;
-  document.getElementById("lobby-best").textContent = save.bestTourneyTime > 0 ? `🏆 ${save.bestTourneyTime.toFixed(1)}s` : "🏆 --";
+  document.getElementById("lobby-best").textContent = save.bestTourneyTime > 0 ? `🏆 冒险余时 ${save.bestTourneyTime.toFixed(1)}s` : "🏆 冒险余时 —";
   updateGyroUI();
   const shownCatFor3D = CATS.find((c) => c.id === previewCatId) || getSelectedCat();
   syncLobbyShowcase(shownCatFor3D);
@@ -399,7 +401,6 @@ function renderLobby() {
     const cleared = save.clearedTracks.includes(idx);
     const d = t.diff || Math.min(5, Math.ceil((idx + 1) / 2));
     const diffStars = "★".repeat(d) + "☆".repeat(5 - d);
-    const bestT = save.bestTrackTimes?.[t.id];
     const card = document.createElement("button");
     card.className = `tcard ${selectedPracticeTrack === idx ? "active" : ""} ${unlocked ? "" : "locked"}`;
     card.innerHTML = `
@@ -409,7 +410,7 @@ function renderLobby() {
       </div>
       <div class="tcard-right">
         <div class="tcard-diff">${diffStars}</div>
-        <div class="tcard-best">${cleared ? (bestT ? `最佳 ${bestT.toFixed(1)}s` : "✅ 已通关") : unlocked ? `+${t.bonusTime}s` : "未解锁"}</div>
+        <div class="tcard-best">${cleared ? recordsLabel(save, t.id) : unlocked ? `+${t.bonusTime}s` : "未解锁"}</div>
       </div>
     `;
     card.onclick = () => {
@@ -455,7 +456,7 @@ function renderLobby() {
   }
   document.getElementById("cat-count").textContent = `${ownedCount}/${CATS.length}`;
   const shownCat = CATS.find((c) => c.id === previewCatId) || getSelectedCat();
-  document.getElementById("cat-desc").textContent = `${shownCat.emoji || "🐱"} ${shownCat.name} [${shownCat.rarity || "R"}] · ${shownCat.desc}`;
+  document.getElementById("cat-desc").textContent = `${shownCat.emoji || "🐱"} ${shownCat.name} [${shownCat.rarity || "R"}] · ${techniques[shownCat.id]}`;
   document.getElementById("cat-unlock-hint").textContent = getCatProgressText(shownCat);
   const barDefs = [
     ["加速", shownCat.stats.accel / 1.15],
@@ -634,7 +635,8 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
   trailMesh = rib.mesh;
   scene.add(trailMesh);
 
-  const startTime = mode === "tourney" ? (trackIndex === 0 ? track.bonusTime : carryTime + track.bonusTime) : track.bonusTime + 10;
+  const carryIn = mode === "tourney" && trackIndex > 0 ? Math.max(0, carryTime) : 0;
+  const startTime = track.bonusTime + (mode === "tourney" ? carryIn : 10);
 
   state = {
     mode,
@@ -643,6 +645,7 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
     cat,
     phase: "playing",
     timeLeft: startTime,
+    carryIn,
     elapsed: 0,
     stars: 0,
     pops: 0,
@@ -694,9 +697,30 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
   document.getElementById('time-penalties').replaceChildren();
   lobbyScreen.hidden = true;
   resultScreen.hidden = true;
-  hudEl.hidden = false;
-  sfx.startBgm(trackIndex);
-  showToast(`🏁 ${track.name} · 第一幕：${track.acts?.[0]?.name || '出发！'}`);
+  function start(choice) {
+    state.tech = createTechnique(cat.id, choice);
+    state.windTrack = state.tech.windCourse(track);
+    state.phase = "playing";
+    lastTs = null;
+    hudEl.hidden = false;
+    sfx.startBgm(trackIndex);
+    showToast(`🏁 ${track.name} · ${techniques[state.tech.id]}`);
+  }
+  if (cat.id !== 'aurora_queen') return start();
+  state.phase = 'choosing';
+  hudEl.hidden = true;
+  const screen = document.getElementById('queen-screen');
+  const select = document.getElementById('queen-skill');
+  document.getElementById('queen-stage').textContent = track.name;
+  select.replaceChildren(...CATS.filter(c => c.id !== cat.id).map(c =>
+    new Option(c.name + ' · ' + techniques[c.id], c.id)));
+  screen.hidden = false;
+  select.focus();
+  document.getElementById('btn-queen-go').onclick = () => {
+    if (state?.phase !== 'choosing') return;
+    screen.hidden = true;
+    start(select.value);
+  };
 }
 
 // ===== DETERMINISTIC 3D SURFACE QUERY (Platforms, Ramps & Rotating Gears!) =====
@@ -875,6 +899,7 @@ function sampleTrackSurface(x, y, z, r) {
 function triggerBubblePop(reason = "💥 砰！猫球破啦！") {
   const b = state.ball;
   if (b.popTimer > 0) return;
+  state.tech?.reset();
   state.pops += 1;
   deductStageTime(8, 'fall');
   b.turnEntry = null; b.cornerFlash = 0;
@@ -895,12 +920,14 @@ function triggerBubblePop(reason = "💥 砰！猫球破啦！") {
 function triggerContextualFall(zone) {
   const b = state.ball;
   if (b.fallRecovery || b.popTimer > 0) return;
+  state.tech?.reset();
   state.pops += 1;
   deductStageTime(8, 'fall');
   state.fallEffects.push(createFallEffect(trackRoot, zone, b));
+  const fallImpact = Math.abs(b.vy);
   beginFallRecovery(b, zone);
-  if (zone.type === 'water') sfx.playSplash();
-  else if (zone.type === 'indoor') { sfx.playWoodThud(); state.squashVel -= 5; }
+  if (zone.type === 'water') sfx.playSplash(fallImpact);
+  else if (zone.type === 'indoor') { sfx.playWoodThud(fallImpact); state.squashVel -= 5; }
   else if (zone.type === 'bush') sfx.playLeafRustle();
   else sfx.playCloudFall(zone.variant === 'starlight');
   const variantMessage = { snow:'❄️ 滚进松软雪堆啦，回到冰桥！',
@@ -916,7 +943,25 @@ function deductStageTime(seconds, reason) {
   if (receipt.timedOut) finishStage(false);
 }
 
+function showUnlocks(cats) {
+  const box = document.getElementById('res-unlock');
+  box.hidden = !cats.length;
+  if (!cats.length) return;
+  document.getElementById('res-unlock-text').textContent = '🎁 新伙伴：' + cats.map(c => c.name).join('、');
+  const choice = document.getElementById('res-cat');
+  choice.hidden = cats.length < 2;
+  choice.replaceChildren(...cats.map(c => new Option(c.name, c.id)));
+  document.getElementById('btn-res-equip').onclick = () => {
+    const c = cats.find(c => c.id === choice.value);
+    if (!c) return;
+    save.selectedCat = previewCatId = c.id;
+    writeSave(save);
+    showToast(`✨ 已换上【${c.name}】！下一关立刻生效！`);
+  };
+}
+
 function finishStage(cleared) {
+  if (state.phase === 'ended') return;
   state.phase = "ended";
   document.getElementById('touch-joystick').hidden = true;
   // Gently duck music instead of cutting off abruptly so transitioning to Next Stage stays seamless!
@@ -924,53 +969,30 @@ function finishStage(cleared) {
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   hudEl.hidden = true;
 
-  const unlockedBefore = new Set(CATS.filter((c) => isCatUnlocked(c)).map((c) => c.id));
+  const recap = document.getElementById('res-record');
+  recap.hidden = !cleared;
   const isFinalTourney = state.mode === "tourney" && state.trackIndex === TRACKS.length - 1;
   const hasNextStage = state.trackIndex < TRACKS.length - 1;
 
   if (cleared) {
     sfx.playFinish();
     if (kittyRig?.setAnim) kittyRig.setAnim("Victory", 0.18);
-    if (!save.clearedTracks.includes(state.trackIndex)) save.clearedTracks.push(state.trackIndex);
-    if (!save.bestTrackTimes) save.bestTrackTimes = {};
-    const prevBest = save.bestTrackTimes[state.track.id] || 0;
-    if (state.timeLeft > prevBest) save.bestTrackTimes[state.track.id] = state.timeLeft;
-    if (state.timeLeft > (save.bestSingleRemain || 0)) save.bestSingleRemain = state.timeLeft;
-    if (state.pops === 0) save.noPopClears = (save.noPopClears || 0) + 1;
-    if (state.secretFound) save.secretsFound = (save.secretsFound || 0) + 1;
-    save.totalStars += state.stars;
-    if (isFinalTourney && state.timeLeft > save.bestTourneyTime) {
-      save.bestTourneyTime = state.timeLeft;
-    }
+    const { clean, unlocked } = recordClear(save, state, isCatUnlocked);
     writeSave(save);
-
-    const newlyUnlocked = CATS.filter((c) => isCatUnlocked(c) && !unlockedBefore.has(c.id));
-    const unlockBox = document.getElementById("res-unlock");
-    if (newlyUnlocked.length > 0) {
-      const firstNew = newlyUnlocked[0];
-      unlockBox.hidden = false;
-      document.getElementById("res-unlock-text").textContent = `🎁 解锁新猫球：${firstNew.emoji} ${firstNew.name}！`;
-      document.getElementById("btn-res-equip").onclick = () => {
-        save.selectedCat = firstNew.id;
-        previewCatId = firstNew.id;
-        writeSave(save);
-        showToast(`✨ 已换上【${firstNew.name}】！下一关立刻生效！`);
-        unlockBox.hidden = true;
-      };
-    } else {
-      unlockBox.hidden = true;
-    }
-
+    showUnlocks(unlocked);
+    recap.textContent = (state.mode === "tourney" ? "冒险" : "练习") +
+      ` · 单关净用时 ${state.elapsed.toFixed(2)}s · ` +
+      (clean ? "🏅 无辅助" : "无辅助需无破球、无召回或复位");
     document.getElementById("res-tag").textContent = isFinalTourney ? "🏆 GRAND CHAMPION!" : "✨ STAGE CLEAR!";
     document.getElementById("res-title").textContent = isFinalTourney ? "🎉 10 关大冒险全通！" : `✅ 通过 ${state.track.name}`;
     document.getElementById("res-sub").textContent =
       state.mode === "tourney" && hasNextStage
         ? `剩余 ${state.timeLeft.toFixed(1)}s 已全额结转！下一关再奖 +${TRACKS[state.trackIndex + 1].bonusTime}s！`
         : hasNextStage
-          ? `下一关【${TRACKS[state.trackIndex + 1].name}】已解锁！点击下方直接冲刺！`
+          ? `可继续练习【${TRACKS[state.trackIndex + 1].name}】，本关不结转时间。`
           : isFinalTourney
             ? `最终结转总剩余 ${state.timeLeft.toFixed(1)} 秒！快生成战报海报炫耀一下！`
-            : "全关卡通关！生成战报海报还能额外解锁【幻梦星铃猫】！";
+            : "第 10 关练习完成。完成 10 关大冒险可保存整场冒险余时。";
     document.getElementById("res-time").textContent = `${state.timeLeft.toFixed(1)}s`;
     document.getElementById("res-stars").textContent = `⭐ ${state.stars} / 💥 ${state.pops}`;
 
@@ -996,10 +1018,10 @@ function finishStage(cleared) {
     document.getElementById("res-stars").textContent = `⭐ ${state.stars} / 💥 ${state.pops}`;
     const nextBtn = document.getElementById("btn-res-next");
     nextBtn.textContent = "🔄 重新挑战本关";
-    nextBtn.onclick = () => loadTrack(state.trackIndex, state.mode, 0);
+    nextBtn.onclick = () => loadTrack(state.trackIndex, state.mode, state.carryIn);
   }
 
-  document.getElementById("btn-res-retry").onclick = () => loadTrack(state.trackIndex, state.mode, 0);
+  document.getElementById("btn-res-retry").onclick = () => loadTrack(state.trackIndex, state.mode, state.carryIn);
   lastResultCtx = {
     track: state.track,
     cat: state.cat,
@@ -1009,6 +1031,7 @@ function finishStage(cleared) {
     secretFound: state.secretFound,
     isFinalTourney,
     cleared,
+    unlocked: state.receipt?.unlocked,
   };
   resultScreen.hidden = false;
 }
@@ -1018,7 +1041,7 @@ let lastTs = null;
 function tick(ts) {
   const delta = lastTs == null ? 0 : Math.max(0, (ts - lastTs) / 1000);
   lastTs = ts;
-  if (state?.phase === 'paused') {
+  if (state?.phase === 'paused' || state?.phase === 'choosing') {
     frameId = requestAnimationFrame(tick);
     return;
   }
@@ -1240,6 +1263,7 @@ function updatePhysics(dt) {
   const wasGrounded = b.grounded;
   const startSurf = b.grounded ? sampleTrackSurface(b.x, b.y, b.z, b.r) : null;
   integrateRollingMotion(b, startSurf, driveX, driveZ, dt, catStats);
+  state.tech?.step(b, startSurf, driveX, driveZ, dt, state.elapsed);
   if (cornerRelease(b, startSurf, inp, dt)) sfx.playBoost();
   clampHorizontalSpeed(b, burstMax);
 
@@ -1307,16 +1331,19 @@ function updatePhysics(dt) {
   const surf = sampleTrackSurface(b.x, b.y, b.z, b.r);
   if (surf && (wasGrounded || b.vy <= 0)) {
     const impactVy = -b.vy;
+    const soft = !wasGrounded && state.tech?.soften(impactVy, state.elapsed);
     b.y = surf.y + b.r;
     if (!wasGrounded && impactVy > 15.0 && !b.launchLanding) {
       triggerBubblePop("💥 摔太狠啦！魔法泡泡碎了！");
       return;
-    } else if (!wasGrounded && impactVy > 9.6 && !b.launchLanding) {
+    } else if (!wasGrounded && impactVy > 9.6 && !b.launchLanding && !soft) {
       b.dizzyTimer = 1.35 / catStats.dizzyResist;
       sfx.playDizzy();
       showToast("💫 摔晕啦！小猫头顶冒金星！");
     }
-    const landing = wasGrounded ? null : resolveRollingLanding(b, surf, { bounce: !b.launchLanding });
+    if (soft) b.vy = surf.slopeX * b.vx + surf.slopeZ * b.vz;
+    const landing = wasGrounded ? null : resolveRollingLanding(b, surf, { bounce: !b.launchLanding && !soft });
+    if (landing) sfx.playLanding?.(surf.kind, soft ? Math.min(3.2, landing.impact) : landing.impact);
     b.grounded = landing ? landing.grounded : true;
     if (wasGrounded) b.vy = surf.slopeX * b.vx + surf.slopeZ * b.vz;
     b.surfaceKind = surf.kind;
@@ -1343,14 +1370,17 @@ function updatePhysics(dt) {
   // between two non-overlapping endpoints, even at a high input rate.
   if (updatePortalPhysics(state.track, b, 0, { director: state.director, onWarp,
     previous: { x: previousX, y: b.previousBottom + b.r, z: previousZ } })) return;
-  updateFairytalePhysics(state.track, b, state.elapsed, dt, showFairytaleEvent);
+  updateFairytalePhysics(state.windTrack ?? state.track, b, state.elapsed, dt, showFairytaleEvent);
   updateSpikePhysics(state.track, b, state.elapsed, dt, showFairytaleEvent, {x:previousX,z:previousZ});
   if (b.launchAssist || state.phase !== 'playing') return;
 
   // Stage 01 Interactive Tutorial Zone Tips!
   if (state.track.tips && state.track.tips.length > 0) {
     state.track.tips.forEach((tip, i) => {
-      if (!state.shownTips.has(i) && b.z <= tip.z) {
+      const nearTip = tip.local
+        ? Math.abs(b.y - b.r - tip.y) < 2 && Math.hypot(b.x - tip.x, b.z - tip.z) <= tip.r
+        : b.z <= tip.z;
+      if (!state.shownTips.has(i) && nearTip) {
         state.shownTips.add(i);
         showToast(tip.msg);
       }
@@ -1393,7 +1423,7 @@ function updatePhysics(dt) {
 
         // Real physical impulse from hammer's instantaneous tangential swing velocity!
         const swingSpd = Math.hypot(hm.velX || 0, hm.velY || 0);
-        const heavyMult = state.cat.id === "ginger_scarf" ? 0.78 : 1.0; // Chubby ginger cat resists knockback better!
+        const heavyMult = state.tech?.impact(state.elapsed) ?? 1;
         const pushForce = (4.5 + swingSpd * 1.45) * heavyMult;
         b.vx = (hm.velX || 0) * 1.35 * heavyMult + nx * pushForce;
         b.vz = b.vz * 0.5 + nz * pushForce;
@@ -1438,7 +1468,7 @@ function updatePhysics(dt) {
       py = pin.def.y + ny * 0.48; pz = pin.mesh.position.z + nz * 0.48;
     }
     const closing = b.vx * nx + b.vy * ny + (b.vz - pin.velZ) * nz;
-    const impulse = Math.max(4.8, -closing * 1.85);
+    const impulse = Math.max(4.8, -closing * 1.85) * (state.tech?.impact(state.elapsed) ?? 1);
     b.x = px + nx * (b.r + 0.03);
     b.y = py + ny * (b.r + 0.03);
     b.z = pz + nz * (b.r + 0.03);
@@ -1566,6 +1596,7 @@ function updatePhysics(dt) {
       }
       b.boostFlash = Math.max(b.boostFlash, 0.45);
       state.squashVel += 4.2;
+      state.tech?.pickup(b, state.elapsed);
       sfx.playStar(state.stars);
       const totalInTrack = dynamicMeshes.stars.length;
       if (state.stars >= totalInTrack && totalInTrack > 0) {
@@ -1599,7 +1630,10 @@ function updateVisuals(dt) {
   updateMagicBursts(state.magicBursts ||= [], dt);
   const b = state.ball;
   updateFallEffects(state.fallEffects, dt);
-  state.landingMarker = updateLandingPreview(trackRoot, state.landingMarker, b, state.checkpoint);
+  const forecast = state.tech?.forecast(b);
+  state.landingMarker = updateLandingPreview(trackRoot, state.landingMarker,
+    forecast ? {fallRecovery:b.launchAssist} : b, forecast || state.checkpoint);
+  state.aimDistance = forecast ? Math.hypot(forecast.x-b.x, forecast.z-b.z) : null;
   let actIndex = b.supportRoute?.actIndex;
   if (b.chuteRide) actIndex = state.track.primaryPath.find(step => step.id === b.chuteRide.chute.id)?.actIndex ?? 1;
   else if (b.launchAssist) {
@@ -1660,7 +1694,7 @@ function updateVisuals(dt) {
   // Adorable frantic paw cycling (AnimationMixer if rigged GLB, or Per-Limb Vertex Shader Running for static Hunyuan GLBs!)
   const spdNorm = Math.min(1.25, spd / 11.5);
   b.pawCycle += (3.0 + spd * 2.8) * dt;
-  sfx.updateSpeed(Math.min(1, spd / 16));
+  sfx.updateSpeed(Math.min(1, spd / 16), b);
   if (kittyRig.mixer) {
     if (kittyRig.setAnim) {
       kittyRig.setAnim(spd > 0.55 ? "Run" : "Idle", 0.16);
@@ -1821,14 +1855,15 @@ function syncHud() {
   document.getElementById("hud-speed").textContent = `${kmh} km/h`;
   document.getElementById("hud-status").textContent =
     b.fallRecovery ? recoveryCue(b, state.checkpoint, state.viewYaw)
-      : b.cornerFlash > 0 ? "✦ 回正出弯！"
+      : state.aimDistance != null ? `✦ 落点 ${state.aimDistance.toFixed(1)} m`
+      : state.tech?.message(state.elapsed) || (b.cornerFlash > 0 ? "✦ 回正出弯！"
       : b.popTimer > 0 ? "💥 破球复活中…"
       : b.dizzyTimer > 0 ? "💫 摔晕冒金星！"
         : b.surfaceKind === "mud" ? "🪵 泥地减速，沿 S 形干燥线前进！"
           : b.surfaceKind === "honey" ? "🍯 蜂蜜减速，沿 S 形干燥线前进！"
           : b.surfaceKind === "ice" || b.surfaceKind === "ice_ramp" ? "❄️ 冰面极限漂移！"
             : b.boostFlash > 0 ? "🌈 彩虹加速狂飙！"
-              : "🐾 全速滚动中";
+              : "🐾 全速滚动中");
 }
 
 // ===== AUTHENTIC HAMSTERBALL CONTROLS (Pointer Lock Mouse + RMB/Q·E Orbit + WASD + Mobile Dual-Hand) =====
@@ -1935,6 +1970,8 @@ window.addEventListener('blur', () => {
 });
 function respawnToCheckpoint() {
   if (!state || !['playing', 'paused'].includes(state.phase)) return false;
+  state.assisted = true;
+  state.tech?.reset();
   resetBallToCheckpoint(state.ball, state.checkpoint);
   // Remove stale input, motion trails and camera springs from the old location.
   Object.assign(state.input, { ix: 0, iz: 0, mouseAccX: 0, mouseAccZ: 0, mouseDrive: false,
@@ -2039,6 +2076,10 @@ document.getElementById("btn-res-share").onclick = async () => {
   save.sharedCount++;
   writeSave(save);
   if (!hadShareCat) {
+    if (result.unlocked) {
+      result.unlocked.push(CATS.find(c => c.id === 'starbell_dream'));
+      showUnlocks(result.unlocked);
+    }
     showToast("🦋 首次生成通关海报！已解锁限定 SR【幻梦星铃猫】！");
   }
 };
@@ -2081,7 +2122,7 @@ document.getElementById('btn-respawn-checkpoint').onclick = respawnToCheckpoint;
 document.getElementById('btn-hud-reset').onclick = respawnToCheckpoint;
 document.getElementById("btn-restart-stage").onclick = () => {
   pauseScreen.hidden = true;
-  if (state) loadTrack(state.trackIndex, state.mode, 0);
+  if (state) loadTrack(state.trackIndex, state.mode, state.carryIn);
 };
 document.getElementById("btn-pause-gyro").onclick = toggleGyro;
 document.getElementById("btn-lobby-gyro").onclick = toggleGyro;

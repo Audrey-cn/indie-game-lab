@@ -425,14 +425,24 @@
       </div>
     </div>
 
+    <div class="overlay center-overlay" id="queen-screen" hidden style="z-index:42">
+      <div class="modal-box">
+        <h2 id="queen-stage"></h2>
+        <label for="queen-skill">星冠 · 为这一关选一种技巧</label>
+        <select id="queen-skill" style="width:100%;padding:8px 0;margin:12px 0"></select>
+        <button class="gbtn gbtn-gold" id="btn-queen-go">戴上星冠出发</button>
+      </div>
+    </div>
     <!-- Stage Clear / Tournament Victory / Time Up Result Modal -->
     <div class="overlay center-overlay" id="result-screen" hidden style="z-index:42">
       <div class="modal-box">
         <div class="badge-tag" id="res-tag">STAGE CLEAR</div>
         <h2 id="res-title" style="font-size:24px;font-weight:900;margin-top:8px">🎉 冲过魔法传送门！</h2>
         <p id="res-sub" style="font-size:12.5px;font-weight:800;color:#6b5582;margin-top:4px">剩余时间已全额结转至下一关！</p>
-        <div class="res-unlock" id="res-unlock" hidden>
+        <p class="tcard-sub" id="res-record" hidden></p>
+        <div class="res-unlock" id="res-unlock" style="flex-wrap:wrap" hidden>
           <span id="res-unlock-text">🎁 解锁新猫球！</span>
+          <select id="res-cat" aria-label="换上新伙伴" hidden></select>
           <button class="hud-btn" id="btn-res-equip" style="height:30px;font-size:11px;background:#8b5cf6">立即换上</button>
         </div>
         <div class="res-stats">

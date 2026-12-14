@@ -1,4 +1,5 @@
 import { getChuteShellRows, polylineLength, samplePath, computeLaunchVelocity, getRibbonBoundarySegments, nearestRouteSurface } from './course-math.mjs';
+import { trainCenter } from './portal-runtime.mjs';
 import { isPointOnDryCurve } from './mud-curve.mjs';
 
 // Contact queries are local to the sphere's tier. A stale pre-launch/warp
@@ -601,6 +602,19 @@ export function updateFairytalePhysics(track, ball, elapsed, dt, onEvent = () =>
     else ball.propCooldowns.set(key, remaining - dt);
   }
   if (ball.chuteRide || ball.launchAssist || ball.popTimer > 0) return;
+  // Three 2.3 m cars at 2.8 m spacing occupy a single closed crossing.
+  // Yield instead of launching into the void; no cooldown can bypass a car.
+  const c=track.crossing;
+  if(c && Math.abs(ball.x-c.x)<.75+ball.r && Math.abs(ball.y-ball.r-c.y)<1.9
+      && Math.abs(ball.z-trainCenter(c,elapsed))<3.95+ball.r) {
+    const side=Math.sign(ball.x-c.x)||-Math.sign(ball.vx)||1;
+    ball.x=c.x+side*(.75+ball.r+.01);
+    if(ball.vx*side<0)ball.vx=-ball.vx*.35;
+    if(!ball.propCooldowns.has(c)) {
+      ball.propCooldowns.set(c,.6);
+      onEvent({type:'bounce',prop:c});
+    }
+  }
   collideFairytaleCritters(track,ball,elapsed,onEvent);
   for (const prop of track.props || []) {
     if(isBouncyBody(prop))continue;

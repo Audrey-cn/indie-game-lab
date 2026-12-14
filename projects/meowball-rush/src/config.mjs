@@ -450,21 +450,54 @@ function starlightLibrary() {
     {city:P(0,8,16),ring:{x:0,y:28,z:0,radius:24},station:P(16,16,-18),observatory:P(15,22,32)});
   const portal=(id,color,entry,exit)=>{const p={id,label:`${id} → ${id}′`,color,entry:{...entry,r:1.5},exit:{...exit,speed:7}};t.portals.push(p);t.primaryPath.push({type:'portal',id});return p;};
   route(t,'starport-plaza','starport_plaza','crystal',7.2,[P(-18,8,28),P(-9,8,24),P(0,8,25),P(10,8,22)],{actIndex:0});
-  portal('A',0x49cfff,P(10,8,22),{...P(-24,28,0),yaw:0});
-  const ring=[];for(let i=0;i<=90;i++){const a=Math.PI+Math.PI*1.5*i/90;ring.push(P(24*Math.cos(a),28,24*Math.sin(a)));}
+  // The approach side determines the exit speed. A protected opening
+  // straight leaves time to read the outside pickup and bank left.
+  portal('A',0x49cfff,P(10,8,22),{...P(-24,28,0),yaw:0}).approachSplit=true;
+  route(t,'blue-lead','blue_lead','crystal',6.8,[
+    P(-24,28,0),P(-24,28,-12),P(-29,29,-25),P(-49,32,-49),P(-53,32,-65)],{actIndex:1,bank:.2});
+  route(t,'blue-apogee','blue_apogee','crystal',4.4,[
+    P(-53,32,-65),P(-57,32,-86),P(-50,30,-107),P(-25,28,-123),P(5,28,-124),
+    P(31,31,-111),P(48,33,-88),P(49,33,-65)],{actIndex:1});
+  route(t,'blue-descent','blue_descent','crystal',6.8,[
+    P(49,33,-65),P(48,33,-53),P(32,30,-36),P(24,28,-16),P(24,28,0)],{actIndex:1,bank:.32});
+  const ring=[];for(let i=0;i<=30;i++){const a=Math.PI*.5*i/30;ring.push(P(24*Math.cos(a),28,24*Math.sin(a)));}
   route(t,'high-star-ring','high_banked_starlight_ring','crystal',6.8,ring,{actIndex:1,bank:.7});
   route(t,'crystal-beam','narrow_crystal_beam','crystal',3,[ring.at(-1),P(-7,28,24),P(-15,28,16),P(-18,28,6)],{actIndex:2,walls:false,slowZone:{kind:'mud',drySide:-1,dryWidth:1.5}});
   orbit(t,P(-8,28,16),12);orbit(t,P(-17,28,7),8);
   portal('B',0xffd66a,P(-18,28,6),{...P(16,16,-18),yaw:Math.PI});
   const c=chute(t,'iridescent-rainbow','rainbow',P(38,16,8),5,6,1,-Math.PI/2);c.actIndex=4;
-  route(t,'toy-train-skyway','toy_train_skyway','wood',4.4,[P(16,16,-18),P(16,16,-8),P(20,16,0),P(27,16,3),c.points[0]],{actIndex:3});
+  route(t,'gold-approach','signal_box','wood',6.8,[
+    P(16,16,-18),P(16,16,-9),P(8,16,-4),P(-8,16,-7),P(-26,16,-7)],{actIndex:3});
+  // The locomotive crosses a flat, guarded deck, not the three-level
+  // station junction. Its rails, moving shell and collision share one clock.
+  route(t,'toy-train-skyway','toy_train_skyway','wood',6.8,[P(-26,16,-7),P(-52,16,-7),P(-79,16,-7)],{actIndex:3});
+  t.crossing={...P(-52,16,-7),period:7,amplitude:12};
+  route(t,'gold-switchback','station_turntable','wood',4.4,[
+    P(-79,16,-7),P(-96,16,-5),P(-109,14,7),P(-108,14,25),P(-91,16,38),
+    P(-64,16,37),P(-45,17,29),P(-25,17,28)],{actIndex:3});
+  route(t,'gold-departure','rainbow_departure','wood',6.8,[
+    P(-25,17,28),P(-12,17,25),P(4,16,10),P(18,16,3),P(30,16,3),c.points[0]],{actIndex:3});
   ride(t,c);
   route(t,'purple-portal-dock','purple_portal_dock','crystal',4.4,[c.receiving,P(37,10,3),P(32,10,10),P(40,10,20),P(49,10,12)],{actIndex:4});
   portal('C',0xc987ff,P(49,10,12),{...P(28,22,32),yaw:Math.PI/2});
   route(t,'observatory-dome','observatory_dome','crystal',6.8,[P(28,22,32),P(22,22,32),P(15,22,32)],{actIndex:5});
+  route(t,'violet-junction','observatory_fork','crystal',6.8,[
+    P(15,22,32),P(2,22,32),P(-14,22,35),P(-25,22,32),P(-41,22,32)],{actIndex:5});
+  // Right-hand cloud catches only the skill line. Both endpoints lie wholly
+  // off the normal road, so no guard seam can close either choice.
+  const shortcut={optional:true,actIndex:5,r:.74,variant:'stargazer'};
+  launch(t,'wind_cloud',P(-36,22,30),P(-55,22,30),1.25,{...shortcut,secretEntry:true});
+  route(t,'observatory-tangent','observatory_tangent','neon',3,[
+    P(-55,22,30),P(-76,22,30),P(-99,23,26),P(-127,22,30),P(-149,22,30)],{actIndex:5,secret:true,walls:false});
+  launch(t,'wind_cloud',P(-148,22,30),P(-174,22,32),1.6,{...shortcut,r:1.5});
+  route(t,'ordinary-star-bridge','ordinary_star_bridge','crystal',6.8,[
+    P(-41,22,32),P(-53,22,37),P(-64,24,60),P(-86,26,79),P(-117,26,82),
+    P(-143,24,69),P(-153,22,46),P(-166,22,32)],{actIndex:5});
+  route(t,'violet-meridian','meridian','crystal',6.8,[
+    P(-166,22,32),P(-174,22,32),P(-187,22,32),P(-200,23,35),P(-218,22,32),P(-230,22,32)],{actIndex:5});
   for(const p of t.portals){plaza(t,p.entry,'crystal',7,7,`portal-${p.id}-entry`);plaza(t,p.exit,'crystal',8,8,`portal-${p.id}-exit`);}
   landmark(t,'cosmic_city',P(0,8,16));landmark(t,'toy_station',P(16,16,-18));landmark(t,'observatory',P(15,22,32));
-  t.start=P(-18,8.62,28);t.finish=P(15,22,32);t.goalStyle='observatory_dome';return t;
+  t.start=P(-18,8.62,28);t.finish=P(-230,22,32);t.goalStyle='observatory_dome';return t;
 }
 function grandFestival() {
   const t=makeStage(9,'sanctum','10 · 魔女大庆典总决赛','grand_medley','花谷街灯 · 图书室飞跃 · 彩虹俯冲鞭转与皇家星桥','stage10-grand-festival-finale');
@@ -1039,6 +1072,64 @@ function finishAuthoredStage(t) {
   return t;
 }
 
+// A player taking the open centre can ignore the timed side line. The
+// collectible, speed strip, warning plate and local hint share real samples.
+function authorSkillLines(t) {
+  const i=t.index;
+  const [id,side,message]=[
+    ['academy-adventure-rolling-hills',1,'花谷试跑 · 中线稳过，等右侧尖刺收起再借力'],
+    ['coffee-table',-1,'茶几回旋 · 躲过转盘，左沿有星糖'],
+    ['downhill-street',1,'面包街 · 右侧借坡，进桥前回正'],
+    ['mossy-branch-dive',-1,'苔枝速降 · 中线避险，左线乘风过摆锤'],
+    ['toaster-runout',1,'砧板前 · 中线入弯，右线借煎饼转向'],
+    ['clock-gear-deck',-1,'钟楼齿岸 · 左沿加速，进弯先松手'],
+    ['emerald-island-three',1,'翡翠岛 · 胖云旁右线收星糖'],
+    ['aurora-lodge',-1,'极光小屋 · 左侧冲线，冰上提前反舵'],
+    ['blue-lead',1,'蓝门 · 出口向左，外侧可加速'],
+    ['sanctum-adventure-rolling-hills',-1,'庆典回奏 · 靠左借刺猬的力，留意前方蜂蜜'],
+  ][i];
+  function sample(id,f,offset=0) {
+    const r=t.routes.find(r=>r.id===id);
+    const p=samplePath(r.points,f*polylineLength(r.points)),n=Math.hypot(p.tx,p.tz);
+    const x=p.x-p.tz/n*offset,z=p.z+p.tx/n*offset;
+    return {...P(x,nearestRouteSurface([r],x,z,Infinity).y,z),fx:p.tx/n*7,fz:p.tz/n*7,routeId:id};
+  }
+  const hint=(id,f,msg,r=6)=>t.tips.push({...sample(id,f),msg,r,local:true});
+  const reward=(id,f,side)=>{
+    const p=sample(id,f,side*1.95);
+    t.boosts.push({...p,id:id+'-skill-'+side,w:1.45,d:1.45,role:'skill'});
+    t.stars.push({...p,y:p.y+1.05});
+  };
+  const gates=[0,3,4].includes(i);
+  hint(id,.05,message,5);
+  reward(id,gates ? .69 : .43,side);
+  if(gates){
+    t.spikes.push({...sample(id,.43,side*2),id:id+'-pulse',r:.53,phase:i*.42,
+      telegraph:.65,activeDuration:.72,retractDuration:i?1.7:2.6});
+  }
+  if(i===3){
+    prop(t,'wind_cloud',sample(id,.57,-2),{r:1.03});
+    const p=sample(id,.78,-2.35);
+    t.hammers.push({...p,y:p.y+3.42,len:2.8,id:'canopy-tick',amp:.28,speed:1.32,phase:1.5,axis:'z'});
+  }
+  if(i===4)prop(t,'turntable',sample(id,.81,2.18),{r:1.35,omega:.88,variant:'pancake'});
+  if(i===8) {
+    hint('starport-plaza',.58,'蓝门 · 靠左慢出，靠右高速出弯');
+    hint('gold-approach',.91,'金门 · 让车尾先过，再抢横穿窗口');
+    hint('violet-junction',.49,'紫门 · 星桥集糖，右侧乘云走无栏近道');
+    // The shortcut saves time, not a mandatory star: a collector can still
+    // earn the all-star bonus in one pass along the guarded bridge.
+    reward('toy-train-skyway',.65,-1);
+  }
+  if(i===9) {
+    prop(t,'hedgehog',sample(id,.36,-1.97),{r:.89});
+    hint(id,.92,'厨房回奏 · 蜂蜜减速，沿浅色糖脊切弯');
+    reward('sanctum-adventure-festival-sprint',.32,-1);
+    reward('sanctum-adventure-festival-sprint',.67,1);
+    hint('sanctum-adventure-festival-sprint',.01,'雪原回奏 · 先反舵，再收冰桥弯心');
+  }
+}
+
 function integrateV42Stage(t) {
   const styleParameters=[{radius:2,sway:.3,waves:2.5},{sway:1},{radius:2,sway:.3,waves:2.5},null,null,{radius:10},
     {radius:4,sway:2,waves:2},{sway:6},{},{}][t.index];
@@ -1066,6 +1157,23 @@ function integrateV42Stage(t) {
   t.finish={...t.routes.filter(r=>!r.secret).at(-1).points.at(-1)};
   t.coreFinish={...t.finish};
   buildVerticalSetpieceFinale(t,{targetLength:COURSE_LENGTH_TARGETS[t.index],stageIndex:t.index});
+  if(t.index===9) {
+    // The final overture quotes physical surfaces, not just their paint.
+    const reprise=(suffix,encore,kind,theme)=>{
+      const r=t.routes.find(r=>r.id==='sanctum-adventure-'+suffix);
+      // Keep the festival motif and guard extrusion. The playable material
+      // and tint recall the earlier region even in a single-stage build.
+      const {palette}=COURSE_IDENTITIES[theme];
+      Object.assign(r,{encore,kind,surfaceColor:palette[0],accentColor:palette[1]});
+      return r;
+    };
+    reprise('rolling-hills',1,'grass',0);
+    reprise('momentum-lane',2,'wood',4).slowZone.kind='honey';
+    reprise('festival-sprint',3,'ice',7);
+    // Spread the final lane budget across the procession instead of
+    // stacking a fourth copy of the same trap in each narrow bay.
+    t.routes.find(r=>r.id==='witch-crown-procession').width=4.4;
+  }
   const difficulty=t.difficultyProfile=difficultyProfileForStage(t.index),progress=t.index/9;
   let precisionIndex=0;
   for(const r of t.routes) {
@@ -1090,6 +1198,7 @@ function integrateV42Stage(t) {
   // into a rolling rhythm at 28m intervals, with force along the actual floor.
   if(t.index>=5)for(const r of t.routes.filter(r=>!r.verticalFinale&&!r.secret&&!r.slowZone&&r.width>5.5)) {
     const length=polylineLength(r.points);
+    if(r.id==='toy-train-skyway'||r.id==='violet-junction'||r.encore===3)continue;
     for(let d=14;d<length-3;d+=28) {
       const p=samplePath(r.points,d),n=Math.hypot(p.tx,p.tz)||1;
       t.boosts.push({id:`${r.id}-rhythm-boost-${Math.round(d)}`,x:p.x,y:nearestRouteSurface([r],p.x,p.z,Infinity)?.y??p.y,z:p.z,
@@ -1109,7 +1218,8 @@ function integrateV42Stage(t) {
     const finaleKind=r.finaleSegment==='C'?['pendulum','spike','bumper','critter'][Number(r.id.at(-1))-1]:null;
     const placed=placeLaneBlockingHazards(r,{stageIndex:t.index,count,
       kinds:finaleKind?[finaleKind]:[...kinds.slice(index%4),...kinds.slice(0,index%4)]});
-    candidates.push(...placed.filter(h=>r.finaleSegment!=='C'||!r.id.endsWith('-1')||h.along>=12));
+    const available=placed.filter(h=>r.finaleSegment!=='C'||!r.id.endsWith('-1')||h.along>=12);
+    candidates.push(...(t.index===9&&finaleKind ? available.slice(0,2) : available));
   }
   // Stage-wide density must increase in the actual level, including compact
   // flagship cores and their longer finales, rather than only in metadata.
@@ -1146,6 +1256,7 @@ function integrateV42Stage(t) {
     .filter(step=>!step.optional&&step.actIndex===index)
     .reduce((sum,step)=>sum+(step.type==='route'?polylineLength(t.routes.find(r=>r.id===step.id).points)
       :step.type==='chute'?polylineLength(t.chutes.find(c=>c.id===step.id).points):0),0);
+  authorSkillLines(t);
   // Rebuild distance-based recovery so the extended final act has beacons too.
   const recoveryCandidates=[];let distance=0;
   for(const step of t.primaryPath) {
