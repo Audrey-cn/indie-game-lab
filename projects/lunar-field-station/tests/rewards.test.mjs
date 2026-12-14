@@ -135,3 +135,26 @@ test("mining input cannot advance an active vein while paused", async () => {
   });
   assert.deepEqual(result, [false, true, true]);
 });
+
+test("race creation and browsing the map selector do not allocate race lighting", async () => {
+  await reload();
+  const result=await page.evaluate(()=>{
+    const { THREE, createOrbitalRaceMode }=modes;
+    const rover=()=>({rover:new THREE.Group(),setChassis(){},wheelHubs:Array.from({length:6},()=>({x:0,z:0,hub:new THREE.Group()}))});
+    let entered=0,exited=0, qualityReady=false;
+    const race=createOrbitalRaceMode({
+      scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera(),t:(_,en)=>en,
+      roverRig:rover(),createRivalRover:rover,
+      getRaceQuality(){if(!qualityReady)throw new Error("cannot read quality during boot");return "low";},
+      raceLighting:{setTier(){},enter(){entered++;},exit(){exited++;}},
+    });
+    race.start("explorer",undefined,{select:true});
+    const before=entered;
+    qualityReady=true;
+    document.querySelector('[data-map-idx="0"]').click();
+    const launched=entered;
+    race.stop();
+    return {before,launched,exited};
+  });
+  assert.deepEqual(result,{before:0,launched:1,exited:1});
+});

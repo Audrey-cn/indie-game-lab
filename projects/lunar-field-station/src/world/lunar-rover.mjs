@@ -1876,6 +1876,35 @@ export function createLunarRover({ glow } = {}) {
     }
     livery.attach();
   }
+  // The original campaign paints are restored even when the race is abandoned.
+  function enterRaceFinish() {
+    const keys=["metalness","roughness","clearcoat","clearcoatRoughness","envMapIntensity"];
+    const entries=[paint,hullCoating,machine,iron].map(mat=>[mat,Object.fromEntries(keys.filter(key=>key in mat).map(key=>[key,mat[key]]))]);
+    const lampState={color:rearLamps.color.clone(),emissive:rearLamps.emissive.clone(),level:rearLamps.emissiveIntensity};
+    for (const [mat] of entries) {
+      mat.envMapIntensity=1.16;
+      mat.metalness=Math.max(mat.metalness,0.50);
+      mat.roughness=Math.max(0.29,mat.roughness*0.80);
+      if(mat.isMeshPhysicalMaterial) {
+        mat.clearcoat=Math.max(mat.clearcoat,0.80);
+        mat.clearcoatRoughness=Math.min(mat.clearcoatRoughness,0.245);
+      }
+    }
+    const oldThrusterLight=thrusterLight.visible;
+    thrusterLight.visible=false;
+    rearLamps.emissive.setHex(0xff4430);
+    rearLamps.color.setHex(0xc34a32);
+    return () => {
+      for(const [mat,values] of entries)Object.assign(mat,values);
+      rearLamps.color.copy(lampState.color);
+      rearLamps.emissive.copy(lampState.emissive);
+      rearLamps.emissiveIntensity=lampState.level;
+      thrusterLight.visible=oldThrusterLight;
+    };
+  }
+  function setRaceLampState(braking) {
+    rearLamps.emissiveIntensity=braking?2.8:0.63;
+  }
   function setRaceAttitude({ braking, pitch, roll }) {
     rearLamps.emissiveIntensity = braking ? 3.4 : 0.54;
     for (const body of [sprung, falconKit, titanKit, ufoKit]) {
@@ -2036,6 +2065,6 @@ export function createLunarRover({ glow } = {}) {
   }
   updateSuspension();
 
-  return { rover, wheelHubs, updateSuspension, setBoostVisual, setThrusterTheme, setChassis, setRaceLivery, setRaceAttitude, getChassis: () => currentChassis, setVisualEvolution, kitRack, ...sampler, aimDataDish,
+  return { rover, wheelHubs, updateSuspension, setBoostVisual, setThrusterTheme, setChassis, setRaceLivery, setRaceAttitude, enterRaceFinish, setRaceLampState, getChassis: () => currentChassis, setVisualEvolution, kitRack, ...sampler, aimDataDish,
     getDataFeed: target => dataFeed.getWorldPosition(target) };
 }

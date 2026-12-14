@@ -1,7 +1,7 @@
 import terminalCSS from "../ui/lunar-terminal.css";
 import { installRegolithOptics, LUNAR_LENS } from "../rendering/lunar-cinematic.mjs";
 import * as THREE from "three";
-import { earthDirection, LUNAR_SUN_OFFSET } from "../rendering/three-visuals.mjs";
+import { bakeRaceEnvironment, earthDirection, LUNAR_SUN_OFFSET } from "../rendering/three-visuals.mjs";
 import { createRoverContactPass } from "../rendering/lunar-contact.mjs";
 import { createLunarLighting } from "../rendering/lunar-lighting.mjs";
 import { oreClearance } from "../simulation/lunar-collision.mjs";
@@ -36,6 +36,7 @@ import { createRadarRenderer } from "../ui/lunar-radar.mjs";
 import { createArcadeSprint, createCameraJuice } from "../simulation/lunar-arcade.mjs";
 import { createExtractionMode } from "../simulation/lunar-extraction.mjs";
 import { createOrbitalRaceMode } from "../simulation/lunar-race.mjs";
+import { createRaceLighting } from "../rendering/lunar-race-lighting.mjs";
 import { createCampaignPlus } from "../simulation/lunar-campaign-plus.mjs";
 import { createHeroAssetPipeline } from "../world/lunar-hero-assets.mjs";
 import { createLunarDebugOverlay } from "../ui/lunar-debug-overlay.mjs";
@@ -274,8 +275,16 @@ const campaignPlus = createCampaignPlus({
     showPhase();
   },
 });
+const raceRedefinedLight = createRaceLighting({
+  scene, renderer, sun, sunDirection:solarKeyOffset,
+  bake: () => bakeRaceEnvironment(renderer),
+  refreshShadow: () => lighting.setSun(sun,{angularRadius:0.0027}),
+});
 const race = createOrbitalRaceMode({
   scene, camera, roverRig,
+  raceLighting:raceRedefinedLight,
+  getRaceQuality: () => qualityTier,
+  getRaceReducedMotion: () => cameraPreference.matches || !showActionDetails,
   createRivalRover: () => createLunarRover({ glow }),
   terrainHeight: (x,z) => Math.hypot(x,z)<ARENA_RADIUS ? height(x,z) : backdrop.userData.heightAt(x,z),
   t,
@@ -1180,6 +1189,7 @@ function resize() {
 }
 function applyQualityTier(tier) {
   qualityTier = tier;
+  raceRedefinedLight.setTier(tier);
   regolithOptics.setTier(tier);
   backdrop.userData.setTier(tier);
   rockField.userData.clasts?.setTier(tier);
@@ -1232,6 +1242,7 @@ window.__lunarDebug = {
     bloomEnabled: lighting.bloomEnabled,
     softShadows: lighting.softShadows,
     qualityTier,
+    raceLighting:raceRedefinedLight.inspect(),
   }),
 };
 new ResizeObserver(resize).observe(viewport);
@@ -1624,6 +1635,7 @@ renderer.setAnimationLoop((now) => {
       shockwave: inputs.has("Space"),
     };
     const rFx = race.update(rawDt, visualTime, raceInputs);
+    race.drawRaceLighting(rawDt,now*0.001,raceInputs.throttle < -0.05);
     if (speedLinesFx && rFx) {
       speedLinesFx.dataset.tone = rFx.shockwave ? "shockwave" : "nitro";
       speedLinesFx.style.opacity = String(Number(rFx.speedFx.toFixed(3)));

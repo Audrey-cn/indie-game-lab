@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createRaceDeckMaterial } from "./lunar-race-material.mjs";
 const TAU = Math.PI * 2;
 const TRACK_SAMPLES = 640;
 export const TRACK_HALF_W = 7.8;
@@ -227,63 +228,11 @@ export function buildRibbonGeometry(track, shell = false) {
   return g;
 }
 
-function makeDeckMaterial(mapId, loopLength) {
-  const data={ pulse:{value:0}, tone:{value:mapId==="gauntlet"?0.5:mapId==="antigrav"?-0.5:0}, loopLength:{value:loopLength}, segments:{value:Math.round(loopLength/5.2)} };
-  const material=new THREE.ShaderMaterial({
-    uniforms:data, side:THREE.DoubleSide,
-    vertexShader:/* glsl */`
-      varying vec2 deck; varying vec3 worldNormal;
-      void main(){
-        deck=uv;
-        worldNormal=normalize(mat3(modelMatrix)*normal);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
-      }`,
-    fragmentShader:/* glsl */`
-      varying vec2 deck; varying vec3 worldNormal;
-      uniform float pulse, tone, loopLength, segments;
-      float stroke(float d,float wide) {
-        return 1.0-smoothstep(wide,wide+max(0.001,fwidth(d)),d);
-      }
-      void main(){
-        float ax=abs(deck.x), f=deck.y/loopLength;
-        vec2 g=vec2(deck.x*8.2,f*segments*39.0);
-        vec2 diamond=vec2(g.x+g.y,g.y-g.x);
-        vec2 bars=abs(fract(diamond+0.5)-0.5);
-        float grid=(stroke(bars.x,0.069)+stroke(bars.y,0.069))*
-          (1.0-smoothstep(0.42,1.45,max(fwidth(g.x),fwidth(g.y))));
-        // Joint groove plus chamfer on each 5 m insulated deck section.
-        float joint=abs(fract(f*segments+0.5)-0.5);
-        float gasket=stroke(joint,0.008);
-        float skim=stroke(abs(joint-0.018),0.008);
-        vec3 metal=vec3(0.125,0.129,0.133)+tone*vec3(0.033,0.010,-0.017);
-        metal*=1.0+0.072*sin(deck.x*13.1+sin(f*segments*6.283)*1.1);
-        metal+=vec3(0.031,0.031,0.030)*grid+vec3(0.050)*skim;
-        metal*=1.0-0.71*gasket;
-        metal=mix(metal,vec3(0.024,0.030,0.034),stroke(ax,0.37));
-        metal+=vec3(0.06)*stroke(abs(ax-0.39),0.022);
-        float inlay=stroke(abs(ax-0.20),0.027)*(1.0-0.84*gasket);
-        float shoulder=stroke(abs(ax-7.48),0.039);
-        float dash=stroke(abs(ax-2.61),0.048)*step(0.40,fract(f*segments*0.50));
-        float gate=stroke(min(deck.y,loopLength-deck.y),0.37);
-        float gateMark=gate*(1.0-step(0.46,fract(deck.x*1.86+0.4)));
-        metal+=vec3(0.23,0.23,0.21)*gateMark+vec3(0.10,0.108,0.11)*dash;
-        float key=max(dot(normalize(worldNormal)*float(gl_FrontFacing?1:-1),normalize(vec3(-0.78,0.20,0.61))),0.0);
-        vec3 pigment=metal*(0.50+0.68*key+0.15*vec3(0.8,1.0,1.3));
-        pigment+=inlay*(vec3(0.10,0.23,0.34)+pulse*vec3(0.11,0.19,0.25));
-        pigment+=shoulder*vec3(0.29,0.16,0.065)*(0.35+0.65*step(0.23,fract(f*segments)));
-        gl_FragColor=vec4(pigment,1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
-  return { material,pulse:data.pulse };
-}
-
 function makeBatches(group) {
   const box=new THREE.BoxGeometry(), stone=new THREE.DodecahedronGeometry(1,0);
   const materials={
-    structure:new THREE.MeshStandardMaterial({color:0x414952,roughness:0.59,metalness:0.57}),
-    titanium:new THREE.MeshStandardMaterial({color:0x839096,roughness:0.51,metalness:0.60}),
+    structure:new THREE.MeshStandardMaterial({color:0x4c5b67,roughness:0.43,metalness:0.71}),
+    titanium:new THREE.MeshPhysicalMaterial({color:0x8497a4,roughness:0.29,metalness:0.85,clearcoat:0.48,clearcoatRoughness:0.24,envMapIntensity:1.18}),
     basalt:new THREE.MeshStandardMaterial({color:0x525052,roughness:0.97,flatShading:true}),
     foil:new THREE.MeshStandardMaterial({color:0xa47d48,roughness:0.36,metalness:0.69}),
     amber:new THREE.MeshStandardMaterial({color:0xd79e58,emissive:0x9a5f28,emissiveIntensity:0.36,roughness:0.6}),
@@ -353,10 +302,12 @@ function lowGround(groundAt,x,z){ const y=groundAt(x,z); return Number.isFinite(
 export function createRaceTrackAssembly(track,groundAt=flatGround) {
   const group=new THREE.Group();
   group.name="maglev circuit "+track.mapDef.id;
-  const {material,pulse}=makeDeckMaterial(track.mapDef.id,track.totalLen);
+  const {material,pulse,gateSignal,setTier:deckTier}=createRaceDeckMaterial(track);
   const db=makeBatches(group), { at,local,world,beam }=db;
   const supportFeet=[],clearances=[];
   const deck=new THREE.Mesh(buildRibbonGeometry(track),material);
+  deck.receiveShadow=true;
+  deck.name="maglev | two-polish racing deck";
   const hull=new THREE.Mesh(buildRibbonGeometry(track,true),db.materials.structure);
   hull.material.side=THREE.DoubleSide;
   hull.receiveShadow=true;
@@ -509,8 +460,17 @@ export function createRaceTrackAssembly(track,groundAt=flatGround) {
     }
   }
   db.finish();
-  return { group,clearances,supportFeet, setPulse(v,finish=0) {
+  function setTier(tier) {
+    deckTier(tier);
+    for (const batch of group.children) if(batch.isInstancedMesh) {
+      batch.castShadow=/^maglev:(structure|titanium)/.test(batch.name)
+        || (tier!=="low" && /^maglev:(amber|foil)/.test(batch.name));
+    }
+  }
+  setTier("high");
+  return { group,clearances,supportFeet,setTier, setPulse(v,finish=0) {
     pulse.value = THREE.MathUtils.clamp(v,0,1);
+    gateSignal.value = THREE.MathUtils.clamp(finish,0,1);
     db.materials.lamp.color.setRGB(0.33+finish*0.86,0.27+finish*0.46,0.16+finish*0.20);
   }};
 }
@@ -522,7 +482,10 @@ export function replaceRaceTrack(parent,previous,next) {
     previous.group.traverse(object=>{
       if(object.isInstancedMesh) resources.add(object);
       if(object.geometry) resources.add(object.geometry);
-      if(object.material) resources.add(object.material);
+      if(object.material) {
+        resources.add(object.material);
+        for (const texture of object.material.userData.ownedTextures ?? []) resources.add(texture);
+      }
     });
     for(const resource of resources) resource.dispose();
     previous.group.clear();

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RACE_MAPS, TRACK_HALF_W, buildTrackTable, isOpenEdgeForMap, createRaceTrackAssembly, replaceRaceTrack } from "../rendering/lunar-race-track.mjs";
 import { installRaceTerminalStyle } from "../ui/lunar-race-terminal.mjs";
+import { createRaceMotion } from "../rendering/lunar-race-motion.mjs";
 import { softBeam } from "../world/lunar-hero-assets.mjs";
 export { RACE_MAPS } from "../rendering/lunar-race-track.mjs";
 
@@ -85,7 +86,7 @@ function createObstacleMesh(kind = "laser") {
   return { group: g, halfW: w * 0.52, kind };
 }
 
-export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRover, t, onPauseChange, onJuice, onHitStop, onFinishCoins, onOpenHangar, onExitMenu, onMapBiomeChange, terrainHeight }) {
+export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRover, t, onPauseChange, onJuice, onHitStop, onFinishCoins, onOpenHangar, onExitMenu, onMapBiomeChange, terrainHeight, raceLighting, getRaceQuality = () => "high", getRaceReducedMotion = () => false }) {
   installRaceTerminalStyle();
   let currentMapIdx = 0;
   let track = buildTrackTable(RACE_MAPS[currentMapIdx]);
@@ -451,6 +452,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
   scene.add(group);
 
   let trackAssembly = null;
+  let trackLightingTier;
 
   const tmpFrame = { u: 0, p: new THREE.Vector3(), T: new THREE.Vector3(), R: new THREE.Vector3(), U: new THREE.Vector3(), curv: 0, inverted: false };
   const tmpMat = new THREE.Matrix4();
@@ -536,6 +538,10 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     track = buildTrackTable(mapDef, terrainHeight);
     const { totalLen } = track;
     trackAssembly = replaceRaceTrack(group, trackAssembly, createRaceTrackAssembly(track,terrainHeight));
+    trackLightingTier = getRaceQuality();
+    trackAssembly.setTier(trackLightingTier);
+    raceLighting?.setTier(trackLightingTier);
+    raceLighting?.enter([roverRig.rover,...rivals.map(rv=>rv.group)],[roverRig,...rivals.map(rv=>rv.rig)]);
 
     for (const ob of obstacles) {
       ob.dist = ob.u * totalLen;
@@ -563,16 +569,8 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     }
   }
 
-  // 8. Tire Friction Sparks (36) + Asphalt Takedown Shatter Armor Debris Pool (24 sharp triangular shards!)
-  const sparkGeo = new THREE.BoxGeometry(0.026, 0.026, 0.32);
-  const sparkMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(3.4, 2.2, 0.65), toneMapped: false, transparent: true, opacity: 0.92,
-    blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const sparkMesh = new THREE.InstancedMesh(sparkGeo, sparkMat, 36);
-  sparkMesh.count = 0;
-  sparkMesh.frustumCulled = false;
-  group.add(sparkMesh);
+  // 8. Impact sparks share one dynamic line batch with grounded tire effects.
+  let raceMotion = null;
   const sparks = [];
   const sparkDummy = new THREE.Object3D();
 
@@ -720,22 +718,6 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
   rescueBeam.visible = false;
   group.add(rescueBeam);
 
-  // Three test vehicles share a single soft contact pass. Place it on the
-  // local deck before body roll, not below the car in world-space gravity.
-  const footprint = new THREE.PlaneGeometry(2.6, 3.4, 8, 10).rotateX(-HALF_PI);
-  const footprintRGBA = [];
-  for (let i = 0; i < footprint.attributes.uv.count; ++i) {
-    const uv = footprint.attributes.uv;
-    const d = (2 * uv.getX(i) - 1) ** 4 + (2 * uv.getY(i) - 1) ** 4;
-    footprintRGBA.push(0.009, 0.013, 0.018, 0.74 * Math.max(0, 1 - d) ** 3);
-  }
-  footprint.setAttribute("color", new THREE.Float32BufferAttribute(footprintRGBA, 4));
-  const contacts = new THREE.InstancedMesh(footprint, new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
-  }), TEST_FLEET.length);
-  contacts.frustumCulled = false;
-  contacts.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  group.add(contacts);
   const rivals = TEST_FLEET.map((cfg, idx) => {
     const rig = createRivalRover();
     rig.setChassis(cfg.chassis);
@@ -747,13 +729,11 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
   });
 
   function poseFleet(dt, time) {
-    let grounded = 0;
     for (const rv of rivals) {
       if (rv.kdTimer > 0) continue;
       placeOnTrack(rv.group, rv.dist, rv.lat, 0.02);
       rv.group.rotateY(rv.headingYaw);
       rv.group.updateMatrix();
-      contacts.setMatrixAt(grounded++, rv.group.matrix);
       for (const { hub, steering, treadSpin, tireRadius, z } of rv.rig.wheelHubs) {
         hub.rotation.x = dt ? hub.rotation.x - rv.speed * dt / (tireRadius || 0.275) : 0;
         if (treadSpin) treadSpin.rotation.x = hub.rotation.x;
@@ -762,8 +742,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
       rv.rig.setRaceAttitude?.(rv);
       rv.rig.setBoostVisual?.(!rv.braking && (rv.aiBoosting || rv.pitch > 0.014), dt || 1, time);
     }
-    contacts.count = grounded;
-    contacts.instanceMatrix.needsUpdate = true;
+
   }
 
   // Reuse the small instanced debris budget. No full wreck effect for a rub.
@@ -955,7 +934,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
   const localRot = new THREE.Euler();
   const localQuat = new THREE.Quaternion();
 
-  applyTrackMap(0);
+  // Allocate race track and lighting only after the player selects a circuit.
 
   function showToast(msg) {
     if (kdCamTimer > 0) return;
@@ -1299,7 +1278,8 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     finishPlume.visible = false;
     for (const wp of wreckParts) wp.mesh.visible = false;
     sparks.length = 0;
-    sparkMesh.count = 0;
+    raceMotion?.dispose();
+    raceMotion = createRaceMotion(group);
     debrisList.length = 0;
     debrisMesh.count = 0;
     smokePuffs.length = 0;
@@ -1348,6 +1328,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
   function stop() {
     clearPodiumKeys();
     stopRaceAudio();
+    raceLighting?.exit();
     if (active && trackAssembly) onMapBiomeChange?.(null);
     trackAssembly=replaceRaceTrack(group,trackAssembly,null);
     active = false;
@@ -1367,6 +1348,8 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     group.visible = false;
     hud.hidden = true;
     podiumBackdrop.hidden = true;
+    raceMotion?.dispose();
+    raceMotion = null;
     camera.up.set(0, 1, 0);
   }
 
@@ -1569,6 +1552,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
 
     updateRaceEngineAudio();
     raceTime += rawDt;
+    let railContact = 0;
     const gasHeld = inputs.throttle > 0.05;
     const brakeHeld = inputs.throttle < -0.05 || Boolean(inputs.brake);
     const rawSteer = kdCamTimer > 0 ? THREE.MathUtils.clamp(-playerLat * 0.18, -0.4, 0.4) : inputs.steer;
@@ -1788,10 +1772,6 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
       playerDist += forwardV * dt;
       playerLat += lateralVel * dt;
 
-      if (drifting && airHeight <= 0.08 && Math.abs(slipAngle) > 0.15) {
-        emitSparks(roverRig.rover.position, pFrame.T, pFrame.U, 2);
-      }
-
       // 6. Check Track Obstacles
       const modDistNow = ((playerDist % totalLen) + totalLen) % totalLen;
       for (const ob of obstacles) {
@@ -1895,7 +1875,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
         lateralVel = -side * 1.2;
         headingYaw = THREE.MathUtils.lerp(headingYaw, side * 0.08, 0.5);
         playerSpeed *= 0.95;
-        emitSparks(roverRig.rover.position, pFrame.T, pFrame.U, 5);
+        railContact = side;
         onJuice?.({ crit: false, tier: 1 });
       } else if (openEdge && Math.abs(playerLat) > TRACK_HALF_W + 0.75 && airHeight <= 0.2) {
         rescueTimer = 1.0;
@@ -2148,16 +2128,17 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
       sp.x += sp.vx * dt;
       sp.y += sp.vy * dt;
       sp.z += sp.vz * dt;
-      sparkDummy.position.set(sp.x, sp.y, sp.z);
-      sparkDummy.lookAt(sp.x + sp.vx, sp.y + sp.vy, sp.z + sp.vz);
-      sparkDummy.scale.setScalar(1 - sp.t / sp.dur);
-      sparkDummy.updateMatrix();
-      sparkMesh.setMatrixAt(aliveSparks++, sparkDummy.matrix);
-      sparks[aliveSparks - 1] = sp;
+      sparks[aliveSparks++] = sp;
     }
     sparks.length = aliveSparks;
-    sparkMesh.count = aliveSparks;
-    if (aliveSparks > 0) sparkMesh.instanceMatrix.needsUpdate = true;
+    const lens = raceMotion.update(dt, track, {
+      quality: getRaceQuality(), reduced: getRaceReducedMotion(),
+      speed: playerSpeed, dist: playerDist, lat: playerLat, yaw: totalYaw, scale: roverRig.rover.scale,
+      turn: pFrame.curv * Math.cos(pFrame.roll) - headingYaw * 0.048,
+      grounded: !finishing && !rescueTimer && airHeight <= 0.08,
+      rail: railContact, drift: drifting && Math.abs(slipAngle) > 0.15,
+      pulse: shockwaveActive, nitro: nitroActive, draft: slipstreaming,
+    }, sparks);
 
     let aliveDebris = 0;
     for (let i = 0; i < debrisList.length; i++) {
@@ -2298,28 +2279,28 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
       // Slight lateral camera lag + dynamic rear-bumper swing makes car turning arcs feel unmistakable!
       camLatSm = THREE.MathUtils.damp(camLatSm, playerLat, 4.6, dt);
       camYawSm = THREE.MathUtils.damp(camYawSm, headingYaw * 0.56 + slipAngle * 0.28, 5.2, dt);
-      const camHigh = (shockwaveActive ? 2.22 : 2.52) + airHeight * 1.18;
+      const camHigh = 2.52 + lens.lift + airHeight * 1.18;
 
       desiredCamPos
         .copy(pFrame.p)
-        .addScaledVector(pFrame.R, camLatSm * 0.84 + Math.sin(camYawSm) * camBackSm * 0.68)
+        .addScaledVector(pFrame.R, camLatSm * 0.84 + Math.sin(camYawSm) * camBackSm * 0.68 + lens.sway)
         .addScaledVector(pFrame.T, -Math.cos(camYawSm) * camBackSm)
-        .addScaledVector(pFrame.U, camHigh);
+        .addScaledVector(pFrame.U, camHigh + lens.bob);
       desiredCamTarget
         .copy(roverRig.rover.position)
-        .addScaledVector(pFrame.R, -Math.sin(headingYaw) * 2.4)
+        .addScaledVector(pFrame.R, -Math.sin(headingYaw) * 2.4 + lens.lead)
         .addScaledVector(pFrame.T, 4.6)
         .addScaledVector(pFrame.U, 0.75 - airHeight * 0.22);
 
       camPos.copy(desiredCamPos);
-      camUp.copy(pFrame.U).addScaledVector(pFrame.R, -headingYaw * 0.14).normalize();
+      camUp.copy(pFrame.U).addScaledVector(pFrame.R, lens.roll).normalize();
       camTarget.copy(desiredCamTarget);
       camera.position.copy(camPos);
       camera.up.copy(camUp);
       camera.lookAt(camTarget);
 
-      const wantFov = shockwaveActive ? 68 : nitroActive ? 56 : slipstreaming ? 51 : 43 + (playerSpeed / 30) * 6;
-      const nextFov = THREE.MathUtils.damp(camera.fov, wantFov, 7, dt);
+      // Blend back from launch/takedown cuts without snapping to the running lens.
+      const nextFov = THREE.MathUtils.damp(camera.fov, lens.fov, 14, dt);
       if (Math.abs(nextFov - camera.fov) > 0.01) {
         camera.fov = nextFov;
         camera.updateProjectionMatrix();
@@ -2434,10 +2415,25 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     return { speedFx, shockwave: shockwaveActive || kdCamTimer > 0, nitro: nitroActive, speedKmh, rank, lap, inverted: pFrame.inverted };
   }
 
+  function drawRaceLighting(dt, now, braking) {
+    if(!trackAssembly || !raceLighting || mapSelectOpen) return;
+    const tier=getRaceQuality();
+    if(tier!==trackLightingTier){ trackLightingTier=tier;trackAssembly.setTier(tier); }
+    const throttleFlame=nitroActive||shockwaveActive||(countdown>0&&countdown<1.62);
+    roverRig.setRaceLampState?.(braking && !drifting);
+    raceLighting.update(track,[
+      { rover:roverRig.rover,rig:roverRig,dist:playerDist,lat:playerLat,yaw:headingYaw+slipAngle,
+        lift:rescueTimer>0?1.1:airHeight,braking:braking&&!drifting,boosting:throttleFlame },
+      ...rivals.map(rv=>({rover:rv.group,rig:rv.rig,dist:rv.dist,lat:rv.lat,yaw:rv.headingYaw,
+        lift:rv.kdHeight,braking:rv.braking,boosting:rv.aiBoosting||rv.pitch>0.014})),
+    ],dt,now);
+  }
+
   return {
     start,
     stop,
     update,
+    drawRaceLighting,
     openMapSelectModal,
     triggerTakedownForTest: (idx = 0) => {
       if (rivals[idx]) triggerTakedownCutaway(rivals[idx], t("Shift 漂移甩尾击飞", "SHIFT DRIFT TAIL-WHIP KD"));

@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { buildTrackTable, createRaceTrackAssembly, replaceRaceTrack } from "../src/rendering/lunar-race-track.mjs";
+import { createRaceDeckMaterial, sampleRaceSteel } from "../src/rendering/lunar-race-material.mjs";
+import { createRaceLighting, RACE_LIGHT_TIERS } from "../src/rendering/lunar-race-lighting.mjs";
+
+test("rolled-in tire paths are polished; joints, guide and dusty edges are matte",()=>{
+  const path=sampleRaceSteel(3.25,2.45,1,5.0), joint=sampleRaceSteel(3.25,0,1,5.0);
+  const dust=sampleRaceSteel(7.5,2.45,1,5.0), guide=sampleRaceSteel(0.42,2.45,1,5.0);
+  assert.ok(path.roughness<0.32 && joint.roughness>0.61 && dust.roughness>0.63 && guide.roughness>0.57);
+  assert.ok(path.metalness>dust.metalness+0.32);
+  const {material,textures}=createRaceDeckMaterial(buildTrackTable());
+  assert.ok(material.isMeshPhysicalMaterial);
+  assert.equal(material.roughnessMap,material.metalnessMap);
+  assert.equal(material.normalMap,textures[1]);
+  assert.ok(textures.every(t=>t.isDataTexture && t.generateMipmaps));
+  material.dispose();textures.forEach(t=>t.dispose());
+});
+
+test("deck textures and existing instanced resources are freed on each map wrap or exit",()=>{
+  const scene=new THREE.Group();
+  const a=createRaceTrackAssembly(buildTrackTable());
+  const textures=a.group.children[0].material.userData.ownedTextures;
+  assert.equal(textures.length,2);
+  const freed=[];
+  textures.forEach(t=>t.addEventListener("dispose",()=>freed.push(t)));
+  replaceRaceTrack(scene,null,a);
+  replaceRaceTrack(scene,a,null);
+  assert.deepEqual(freed,textures);
+});
+
+test("race environment scope owns PMREM, shadow targets, lamp budget and restoration",()=>{
+  const renderer={shadowMap:{enabled:false,needsUpdate:false}};
+  const scene=new THREE.Scene(), oldEnvironment=new THREE.Texture();
+  scene.environment=oldEnvironment;scene.environmentIntensity=0.41;
+  const sun=new THREE.DirectionalLight(0xffaa66,4.3);
+  sun.position.set(4,6,7);
+  Object.assign(sun.shadow.camera,{near:0.55,far:37,left:-9,right:9,top:9,bottom:-9});
+  const baseMap=new THREE.WebGLRenderTarget(128,128);
+  sun.shadow.map=baseMap;
+  let baselineDisposed=0; baseMap.addEventListener("dispose",()=>baselineDisposed++);
+  const target=new THREE.WebGLRenderTarget(64,64);
+  let bakes=0,disposed=0,finish=0;
+  target.addEventListener("dispose",()=>disposed++);
+  const c=createRaceLighting({scene,renderer,sun,sunDirection:new THREE.Vector3(-0.8,0.1,0.6),bake:()=>{bakes++; return target;}});
+  const car=new THREE.Group();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry());
+  mesh.castShadow=true;car.add(mesh);
+  c.enter([car],[{enterRaceFinish(){finish++;return()=>finish--;}}]);c.enter([car]);
+  assert.equal(bakes,1);assert.equal(finish,1);assert.equal(scene.environment,target.texture);assert.equal(mesh.castShadow,false);
+  assert.equal(sun.color.getHex(),0xffffff);
+  const raceMap=new THREE.WebGLRenderTarget(64,64);
+  let shadowDisposals=0; raceMap.addEventListener("dispose",()=>shadowDisposals++);
+  sun.shadow.map=raceMap;
+  c.setTier("low");
+  assert.equal(shadowDisposals,1);assert.equal(sun.shadow.mapSize.x,RACE_LIGHT_TIERS.low.size);
+  c.follow(new THREE.Vector3(120,8,58),new THREE.Vector3(1,0,0),1);
+  assert.ok(sun.target.position.distanceTo(new THREE.Vector3(120,8,58))<18);
+  assert.equal(renderer.shadowMap.needsUpdate,true);
+  assert.equal(c.inspect().points,1);
+  c.exit();c.exit();
+  assert.equal(disposed,1);assert.equal(finish,0);assert.equal(baselineDisposed,0);
+  assert.equal(scene.environment,oldEnvironment);assert.equal(scene.environmentIntensity,0.41);
+  assert.deepEqual(sun.position.toArray(),[4,6,7]);assert.equal(sun.color.getHex(),0xffaa66);
+  assert.equal(sun.shadow.map,baseMap);assert.equal(renderer.shadowMap.enabled,false);
+  assert.equal(mesh.castShadow,true);assert.equal(c.inspect().active,false);
+  assert.equal(sun.shadow.camera.far,37);
+});
+
+test("contact patches use one instanced draw with tier and airborne limits",()=>{
+  const renderer={shadowMap:{enabled:true,needsUpdate:false}};
+  const scene=new THREE.Scene(), sun=new THREE.DirectionalLight();
+  const c=createRaceLighting({scene,renderer,sun,sunDirection:new THREE.Vector3(-1,0.1,0),bake:()=>new THREE.WebGLRenderTarget(64,64)});
+  c.enter([]);
+  const track=buildTrackTable(), rover=new THREE.Group();
+  const driver={rover,dist:35,lat:2.8,yaw:0.2,lift:0,braking:true,boosting:false,rig:{}};
+  c.update(track,[driver],0.016,1);
+  assert.equal(c.inspect().patches,7);
+  assert.equal(c.inspect().shadowCars,1);
+  assert.ok(c.inspect().pointPower[0]>1 && c.inspect().pointPower[1]===0);
+  c.update(track,[{...driver,braking:false,boosting:true}],0.05,1.05);
+  assert.ok(c.inspect().pointPower[1]>3);
+  c.setTier("low");c.update(track,[driver],0.016,1.1);
+  assert.equal(c.inspect().patches,1);
+  c.update(track,[{...driver,lift:1.1}],0.016,1.2);
+  assert.equal(c.inspect().patches,0);
+  c.exit();
+  assert.equal(c.inspect().patches,0);
+});

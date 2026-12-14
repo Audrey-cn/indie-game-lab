@@ -638,3 +638,54 @@ export function addLunarBackdrop(scene, {
   scene.add(backdrop);
   return backdrop;
 }
+
+// A small sky-only HDR capture. The visible backdrop remains unchanged;
+// baking this environment does not involve another render of the game scene.
+export function bakeRaceEnvironment(renderer) {
+  if(!renderer.extensions.has("EXT_color_buffer_float")) return null;
+  const stage = new THREE.Scene();
+  const dome = new THREE.SphereGeometry(12,24,12);
+  const sampler = new THREE.ShaderMaterial({
+    side:THREE.BackSide, toneMapped:false, depthWrite:false,
+    uniforms:{ keyDir:{value:defaultSun}, earthDir:{value:earthDirection} },
+    vertexShader:/* glsl */`
+      varying vec3 probeRay;
+      void main(){probeRay=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}
+    `,
+    fragmentShader:/* glsl */`
+      varying vec3 probeRay;
+      uniform vec3 keyDir,earthDir;
+      void main(){
+        vec3 ray=normalize(probeRay);
+        float sunDelta=distance(ray,keyDir);
+        float keyDisc=1.0-smoothstep(0.006,0.017,sunDelta);
+        float sunGlare=exp(-330.0*sunDelta*sunDelta);
+        float earthDelta=distance(ray,earthDir);
+        float earthDisc=1.0-smoothstep(0.010,0.025,earthDelta);
+        float earthScatter=exp(-20.0*earthDelta*earthDelta);
+        float az=atan(ray.x,ray.z);
+        float coldBand=exp(-abs(ray.y+0.12+sin(az*2.0)*0.026)*46.0)
+          *smoothstep(0.13,0.82,0.55+0.45*cos(8.0*az-0.27));
+        float warmBand=exp(-abs(ray.y-0.075)*66.0)
+          *smoothstep(0.45,0.91,0.55+0.45*cos(10.0*az+0.34));
+        vec3 hdr=vec3(0.013,0.019,0.029);
+        hdr+=vec3(1.0,0.986,0.952)*(25.0*keyDisc+1.63*sunGlare);
+        hdr+=vec3(0.12,0.33,0.65)*(4.4*earthDisc+0.76*earthScatter);
+        hdr+=vec3(0.42,0.77,1.24)*coldBand+vec3(1.12,0.65,0.27)*warmBand;
+        hdr+=vec3(0.15,0.139,0.125)*(1.0-smoothstep(-0.64,-0.22,ray.y));
+        gl_FragColor=vec4(hdr,1.0);
+      }
+    `,
+  });
+  stage.add(new THREE.Mesh(dome,sampler));
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  try {
+    const target=pmrem.fromScene(stage,0,0.1,20,{size:128});
+    target.texture.name="Selene / HDR race probe";
+    return target;
+  } finally {
+    pmrem.dispose();
+    dome.dispose();
+    sampler.dispose();
+  }
+}
