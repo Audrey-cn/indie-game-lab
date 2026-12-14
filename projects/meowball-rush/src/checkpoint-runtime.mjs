@@ -6,6 +6,7 @@ export function resetBallToCheckpoint(ball, checkpoint) {
     supportRoute: null, supportPlatform: null,
     chuteRide: null, chuteTangent: null, routeTangent: null,
     launchAssist: null, launchLanding: 0, fallRecovery: null,
+    inputRamp: 0, turnEntry: null, cornerCooldown: 0, cornerFlash: 0,
     popTimer: 0, dizzyTimer: 0, boostFlash: 0, burstTimer: 0,
     hammerHitCd: 0, rollingPinHitCd: 0, bumperHitCd: 0,
     chuteCooldown: .35, rollSlopeX: 0, rollSlopeZ: 0, landingImpact: 0,

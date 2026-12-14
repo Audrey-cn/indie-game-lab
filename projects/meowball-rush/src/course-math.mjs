@@ -352,6 +352,31 @@ export function getRouteFloorTriangles(route) {
   floorMeshes.set(route, triangles);
   return triangles;
 }
+// Keep the exact triangle order/tolerance used by stacked decks, but only
+// inspect the local cell at each fixed step. Rebuilt decks get a fresh key.
+const floorCells = new WeakMap();
+const emptyCell = [];
+function localFloor(route, x, z) {
+  const floor = getRouteFloorTriangles(route);
+  if (floor.length < 64) return floor;
+  const cell = v => Math.floor(v / 8);
+  let grid = floorCells.get(floor);
+  if (!grid) {
+    grid = new Map();
+    for (const tri of floor) {
+      const left = cell(tri.minX - 1e-6), right = cell(tri.maxX + 1e-6);
+      const back = cell(tri.minZ - 1e-6), front = cell(tri.maxZ + 1e-6);
+      if ((right - left + 1) * (front - back + 1) > 1024) return floor;
+      for (let i = left; i <= right; i++) for (let j = back; j <= front; j++) {
+        const key = i + ':' + j;
+        if (!grid.has(key)) grid.set(key, []);
+        grid.get(key).push(tri);
+      }
+    }
+    floorCells.set(floor, grid);
+  }
+  return grid.get(cell(x) + ':' + cell(z)) || emptyCell;
+}
 export function nearestRouteSurface(routes, x, z, y = Infinity, contact = null) {
   let best = null;
   const priority = c => contact ? c.following ? 2 : c.crossed ? 1 : 0 : 0;
@@ -370,7 +395,7 @@ export function nearestRouteSurface(routes, x, z, y = Infinity, contact = null) 
     return candidate.distance < best.distance - 1e-6
       || (Math.abs(candidate.distance - best.distance) < 1e-6 && candidate.y > best.y);
   }
-  for (const route of routes || []) for (const triangle of getRouteFloorTriangles(route)) {
+  for (const route of routes || []) for (const triangle of localFloor(route, x, z)) {
     const q = triangle;
     if (x < q.minX - 1e-6 || x > q.maxX + 1e-6 || z < q.minZ - 1e-6 || z > q.maxZ + 1e-6) continue;
     const dx = x - q.a.x, dz = z - q.a.z;
@@ -394,6 +419,8 @@ export function nearestRouteSurface(routes, x, z, y = Infinity, contact = null) 
     const candidate = { y: floor, slopeX: q.slopeX, slopeZ: q.slopeZ, kind: route.kind,
       route, distance: Math.hypot(x - px, z - pz), tx, tz,
       lateral: (x - px) * -tz + (z - pz) * tx,
+      leftWidth: rows.leftWidths[q.index] * (1 - t) + rows.leftWidths[q.index + 1] * t,
+      rightWidth: rows.rightWidths[q.index] * (1 - t) + rows.rightWidths[q.index + 1] * t,
       normalX: -tz, normalZ: tx, halfWidth: rows.halfWidths[q.index] * (1 - t) + rows.halfWidths[q.index + 1] * t, along: t, segmentIndex: q.index,
       crossed, following };
     if(route.slowZone && Number.isFinite(route.slowZone.amplitude)) {

@@ -1,4 +1,4 @@
-import { polylineLength, samplePath, computeLaunchVelocity, getRibbonBoundarySegments, nearestRouteSurface } from './course-math.mjs';
+import { getChuteShellRows, polylineLength, samplePath, computeLaunchVelocity, getRibbonBoundarySegments, nearestRouteSurface } from './course-math.mjs';
 import { isPointOnDryCurve } from './mud-curve.mjs';
 
 // Contact queries are local to the sphere's tier. A stale pre-launch/warp
@@ -229,6 +229,58 @@ export function rollingDownhill(surface, ball) {
   const s=surfaceGradient(surface);
   return !!surface && -(s.x*ball.vx+s.z*ball.vz)>.01;
 }
+// Screen-space intent, shared by rolling, camera and both rail entry and ride.
+// Opposite devices cancel; diagonal and combined inputs never exceed one stick.
+export function sampleDrive(input, gyroX = 0, gyroZ = 0) {
+  const held = (letter, arrow) => input.keys.has(letter) || input.keys.has(arrow);
+  const x = (held('KeyD','ArrowRight') - held('KeyA','ArrowLeft') + (input.ix || 0)) * 18
+    + (input.mouseAccX || 0) + gyroX;
+  const z = (held('KeyS','ArrowDown') - !!(held('KeyW','ArrowUp') || input.mouseDrive) + (input.iz || 0)) * 18
+    + (input.mouseAccZ || 0) + gyroZ;
+  const range = Math.max(18, Math.hypot(x,z));
+  return { lateralInput:x/range, forwardInput:-z/range, x:x/range*18, z:z/range*18 };
+}
+
+export function bridgeAssist(ball, surface) {
+  if (!surface?.route || materialPhysics(surface.kind) === MATERIALS.ice) return 0;
+  const side = surface.lateral ?? 0;
+  const half = surface.halfWidth ?? surface.route.width / 2;
+  if (!Number.isFinite(half)) return 0;
+  const clearance = Math.min((surface.leftWidth ?? half) + side,
+    (surface.rightWidth ?? half) - side) - ball.r;
+  const t = Math.max(0, Math.min(1, (1.2 - clearance) / .95));
+  return t*t*(3 - 2*t);
+}
+
+// Only a real change in deck heading can arm the release, not stick wiggling.
+export function cornerRelease(b, surface, input, dt) {
+  b.cornerFlash = Math.max(0, (b.cornerFlash || 0) - dt);
+  b.cornerCooldown = Math.max(0, (b.cornerCooldown || 0) - dt);
+  const speed = Math.hypot(b.vx,b.vz);
+  if (!b.grounded || !surface?.route || speed < 3 || b.cornerCooldown || b.dizzyTimer > 0) {
+    b.turnEntry = null;
+    return false;
+  }
+  const {tx,tz} = surface;
+  const aligned = (tx*b.vx + tz*b.vz) / speed;
+  const lateral = Math.abs(input.lateralInput);
+  if (lateral > .35 && aligned > .7) {
+    const entry = b.turnEntry ||= {tx,tz,held:0};
+    entry.held += dt;
+    entry.bent ||= Math.abs(entry.tx*tz - entry.tz*tx) > .14;
+  } else if (b.turnEntry && lateral < .15) {
+    const turn = b.turnEntry;
+    b.turnEntry = null;
+    if (turn.bent && turn.held >= .12 && input.forwardInput > .15 && aligned > .94) {
+      b.vx += tx*.52; b.vz += tz*.52;
+      b.cornerFlash = .58; b.cornerCooldown = 1.2;
+      b.boostFlash = Math.max(b.boostFlash || 0, .45);
+      return true;
+    }
+  }
+  return false;
+}
+
 export function integrateRollingMotion(ball, surface, driveX, driveZ, dt, stats={}) {
   const p=ROLLING_PHYSICS, raw=Math.hypot(driveX,driveZ), power=Math.min(1,raw/p.inputRange);
   const dx=raw>1e-8?driveX/raw:0,dz=raw>1e-8?driveZ/raw:0;
@@ -249,8 +301,8 @@ export function integrateRollingMotion(ball, surface, driveX, driveZ, dt, stats=
   const alongTangent=(ball.vx*dx+ball.vz*dz+(s.x*ball.vx+s.z*ball.vz)*dirY)/tangentNorm;
   const torque=Math.max(0,Math.min(1,(10.2*(stats.topSpeed||1)-alongTangent)/.9));
   const motor=p.motor*power*m.traction*(stats.accel||1)*torque/tangentNorm;
-  const narrow=!!surface.route && (surface.halfWidth??surface.route.width/2)<=1.4;
-  const precisionGrip=narrow?1.45:1;
+  const assist=bridgeAssist(ball,surface);
+  const precisionGrip=1+.45*assist;
 
   const gravity=p.gravity*p.inertia/(1+grade2);
   ball.vx+=(dx*motor-s.x*gravity)*dt;
@@ -262,7 +314,7 @@ export function integrateRollingMotion(ball, surface, driveX, driveZ, dt, stats=
     ball.vx+=dz*lost;ball.vz-=dx*lost;
     const along=ball.vx*dx+ball.vz*dz;
     if(along<0 && dirY<=.01) {
-      const brake=Math.min(-along,(narrow?7.4:5.2)*m.traction*(stats.grip||1)*power*dt);
+      const brake=Math.min(-along,(5.2+2.2*assist)*m.traction*(stats.grip||1)*power*dt);
       ball.vx+=dx*brake;ball.vz+=dz*brake;
     }
   }
@@ -298,10 +350,15 @@ export function captureChute(ball, chute) {
   const p = chute.points[0];
   const ride = { chute, distance: 0, elapsed: 0, length: polylineLength(chute.points),
     offset: { x: ball.x - p.x, y: ball.y - ball.r - p.y, z: ball.z - p.z } };
+  ball.turnEntry = null;
   ball.chuteRide = ride;
   ball.grounded = false;
   ball.supportPlatform = null;
   return ride;
+}
+function mixSteering(previous,input,dt) {
+  const goal = Math.max(-1,Math.min(1,input));
+  return previous + (goal - previous)*(1-Math.exp(-11*dt));
 }
 export function advanceChute(ball, ride, dt, rawSway = 0) {
   const topSpeed = ride.chute.speed || 13;
@@ -325,12 +382,29 @@ export function advanceChute(ball, ride, dt, rawSway = 0) {
   ride.speed=speed;
   const p = samplePath(ride.chute.points, ride.distance);
   const capture = Math.max(0, 1 - ride.elapsed / 0.22) ** 2;
-  const envelope = Math.sin(Math.PI * ride.distance / ride.length);
-  const sway = Math.max(-1, Math.min(1, rawSway)) * 0.16 * envelope;
-  const horizontal = Math.hypot(p.tx, p.tz) || 1;
-  ball.x = p.x + ride.offset.x * capture + p.tz / horizontal * sway;
-  ball.y = p.y + ball.r + ride.offset.y * capture;
-  ball.z = p.z + ride.offset.z * capture - p.tx / horizontal * sway;
+  // Follow the authored cross-section even at a bank or skewed outlet.
+  // Fine corrections settle to centre; a deliberate lean holds the chosen lane.
+  const rows = getChuteShellRows(ride.chute);
+  let i = ride.segment || 0;
+  while (i < rows.frames.length-2 && rows.distances[i+1] < ride.distance) i++;
+  ride.segment = i;
+  const t = (ride.distance - rows.distances[i]) / (rows.distances[i+1] - rows.distances[i] || 1);
+  const mix = (a,b) => a + (b-a)*t;
+  const a = rows.frames[i], b = rows.frames[i+1];
+  ride.steer = mixSteering(ride.steer || 0,rawSway,dt);
+  const lane = Math.sign(ride.steer)*Math.max(0,Math.abs(ride.steer)-.22)/.78;
+  const widths = ride.steer < 0 ? rows.leftWidths : rows.rightWidths;
+  const width = mix(widths[i],widths[i+1]);
+  const mouth = Math.min(1,ride.distance/2.5,(ride.length-ride.distance)/3);
+  const sway = Math.min(.48,Math.max(0,(width-ball.r)*.7)) *
+    (ride.steer*.5*mouth + lane*(1-mouth)) * (1-capture);
+  const height = (width - Math.sqrt(Math.max(0,width*width-sway*sway)))*mouth;
+  ball.x = p.x + ride.offset.x*capture + sway*mix((a.lateralX??a.nx)*a.miter,(b.lateralX??b.nx)*b.miter)
+    + height*mix(a.upX||0,b.upX||0);
+  ball.y = p.y + ball.r + ride.offset.y*capture + sway*mix(a.lateralY||0,b.lateralY||0)
+    + height*mix(a.upY??1,b.upY??1);
+  ball.z = p.z + ride.offset.z*capture + sway*mix((a.lateralZ??a.nz)*a.miter,(b.lateralZ??b.nz)*b.miter)
+    + height*mix(a.upZ||0,b.upZ||0);
   ball.vx = p.tx * speed; ball.vy = p.ty * speed; ball.vz = p.tz * speed;
   ball.chuteTangent = { x: p.tx, y: p.ty, z: p.tz };
   ball.routeTangent = { x: p.tx, z: p.tz };
@@ -341,6 +415,8 @@ export function advanceChute(ball, ride, dt, rawSway = 0) {
   ball.chuteCooldown = 1;
   ball.boostFlash = 0.8;
   // The final straight rail segment is authored coplanar with its receiving deck.
+  // Step 1 mm inside the deck, past the Float32 seam at off-centre exits.
+  if (sway) { ball.x += p.tx * .001; ball.z += p.tz * .001; }
   ball.previousBottom = p.y + 0.025;
   ball.y += 0.025;
   return false;
@@ -350,6 +426,7 @@ export function launchBall(ball, prop) {
     : { vx: prop.vx || 0, vy: prop.vy || 7, vz: prop.vz || 0 };
   ball.vx = v.vx; ball.vy = v.vy; ball.vz = v.vz;
   ball.grounded = false; ball.supportPlatform = null;
+  ball.turnEntry = null;
   ball.launchAssist = prop.target ? { elapsed: 0, duration: prop.flightTime || 0.9,
     start: { x: ball.x, y: ball.y, z: ball.z }, velocity: v, type: prop.type } : null;
   ball.boostFlash = 0.8;

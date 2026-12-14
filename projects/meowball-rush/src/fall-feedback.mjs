@@ -31,6 +31,7 @@ export function beginFallRecovery(ball, zone) {
   ball.vy = zone.type === 'indoor' ? Math.min(3.4, Math.abs(ball.vy) * 0.22) : 0;
   ball.vx *= 0.24; ball.vz *= 0.24;
   ball.grounded = false; ball.supportRoute = ball.supportPlatform = null;
+  ball.turnEntry = null; ball.cornerFlash = 0;
   ball.chuteRide = ball.launchAssist = null; ball.dizzyTimer = 0;
 }
 export function advanceFallRecovery(ball, dt, checkpoint) {
@@ -50,12 +51,26 @@ export function advanceFallRecovery(ball, dt, checkpoint) {
     const t = Math.min(1, (recovery.elapsed - 0.75) / (recovery.duration - 0.75));
     const ease = t * t * (3 - 2 * t);
     ball.x = recovery.from.x + (checkpoint.x - recovery.from.x) * ease;
-    ball.y = recovery.from.y + (checkpoint.y + ball.r + 0.06 - recovery.from.y) * ease;
+    ball.y = recovery.from.y + (checkpoint.y + ball.r + 0.06 - recovery.from.y) * ease + 2.32 * ease * (1 - ease);
     ball.z = recovery.from.z + (checkpoint.z - recovery.from.z) * ease;
     ball.vx = ball.vy = ball.vz = 0;
   }
   if (recovery.elapsed < recovery.duration) return true;
   ball.fallRecovery = null; ball.grounded = false; ball.previousBottom = ball.y - ball.r;
-  ball.chuteCooldown = 0.35;
+  ball.chuteCooldown = 0.35; ball.inputRamp = .20;
   return false;
+}
+
+export function recoveryInputGain(ball,dt) {
+  if (!ball.inputRamp) return 1;
+  ball.inputRamp = Math.max(0,ball.inputRamp-dt);
+  const t = 1-ball.inputRamp/.2;
+  return t*t*(3 - 2*t);
+}
+
+export function recoveryCue(ball,checkpoint,yaw=0) {
+  if (!ball.fallRecovery) return '';
+  const x=checkpoint.x-ball.x, z=checkpoint.z-ball.z;
+  const sector=Math.round((Math.atan2(x,-z)+yaw)*4/Math.PI);
+  return '✦ 回到检查点 ' + '↑↗→↘↓↙←↖'[(sector%8+8)%8] + ' ' + Math.round(Math.hypot(x,z)) + ' m';
 }

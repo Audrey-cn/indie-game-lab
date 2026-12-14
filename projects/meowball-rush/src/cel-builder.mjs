@@ -3,6 +3,7 @@
 // Slatted Rope-Wood Bridges, Stylized Cel-Shaded Trees & Wildflowers, Layered Cloud Sea,
 // Drifting Magic Petals, Real-Time Soft Shadows & Hand-Painted Anime Kitten Face!
 import * as THREE from "three";
+import { collectResources, keepShared, releaseOwned } from './scene-resources.mjs';
 import { addV3Platform, buildV3World } from "./v3-worlds.mjs";
 import { addSpikeTraps } from './spike-traps.mjs';
 import { boostRibbonGeometry } from "./course-geometry.mjs";
@@ -18,7 +19,7 @@ function loadHandPaintedTex(key, url, rx = 1, ry = 1) {
   if (typeof Image === "undefined") {
     const dt = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
     dt.needsUpdate = true;
-    TEX_CACHE[key] = dt;
+    TEX_CACHE[key] = keepShared(dt);
     return dt;
   }
   const tex = _texLoader.load(url);
@@ -26,7 +27,7 @@ function loadHandPaintedTex(key, url, rx = 1, ry = 1) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(rx, ry);
-  TEX_CACHE[key] = tex;
+  TEX_CACHE[key] = keepShared(tex);
   return tex;
 }
 
@@ -38,10 +39,11 @@ function getToonGradient() {
   toonGradient.minFilter = THREE.NearestFilter;
   toonGradient.magFilter = THREE.NearestFilter;
   toonGradient.needsUpdate = true;
+  keepShared(toonGradient);
   return toonGradient;
 }
 
-const outlineMat = new THREE.MeshBasicMaterial({ color: 0x352548, side: THREE.BackSide });
+const outlineMat = keepShared(new THREE.MeshBasicMaterial({ color: 0x352548, side: THREE.BackSide }));
 
 export function toonMat(color, emissive = 0x000000, emissiveIntensity = 0, map = null) {
   const opts = { color, gradientMap: getToonGradient(), emissive, emissiveIntensity };
@@ -111,7 +113,7 @@ function makeTex(key, w, h, drawFn, rx = 1, ry = 1) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(rx, ry);
-  TEX_CACHE[key] = tex;
+  TEX_CACHE[key] = keepShared(tex);
   return tex;
 }
 
@@ -716,7 +718,17 @@ export function createKittyBall(catDef) {
   shadow.rotation.x = -Math.PI / 2;
 
   // Ready-to-use External GLB Model Mount Hook with Procedural Per-Limb Vertex Shader Running & Squash-Stretch!
-  let hasExternal = false;
+  // A delayed GLB can replace an already rendered fallback. Keep its private
+  // resources in the rig's disposal set even after kitty/accGroup.clear().
+  const fallback = collectResources([kitty, accGroup]);
+  let hasExternal = false, released = false;
+  function dispose(templates) {
+    if (released) return;
+    released = true;
+    this.mixer?.stopAllAction();
+    if (this.mixer) this.mixer.uncacheRoot(this.mixer.getRoot());
+    releaseOwned([root,shadow], templates, fallback);
+  }
   const animUniforms = {
     uPhase: { value: 0 },
     uSpeed: { value: 0 },
@@ -727,6 +739,7 @@ export function createKittyBall(catDef) {
     uInvH: { value: 1.0 },
   };
   function mountExternalModel(gltfScene, scale = 0.72) {
+    if (released || hasExternal) return;
     kitty.clear();
     hasExternal = true;
     gltfScene.scale.setScalar(scale);
@@ -824,7 +837,7 @@ export function createKittyBall(catDef) {
     addFloatingAccessories();
   }
 
-  return { root, bubbleMesh, bubbleMat, kitty, accGroup, paws, tail, dizzyHalo, furball, shadow, mountExternalModel, updateAccessories, isExternal: () => hasExternal, animUniforms };
+  return { root, dispose, bubbleMesh, bubbleMat, kitty, accGroup, paws, tail, dizzyHalo, furball, shadow, mountExternalModel, updateAccessories, isExternal: () => hasExternal, animUniforms };
 }
 
 // Helper: Stylized WitchSpring Storybook Tree!
