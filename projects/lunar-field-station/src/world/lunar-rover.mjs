@@ -1833,6 +1833,56 @@ export function createLunarRover({ glow } = {}) {
     }
   }
 
+  // Opt-in test fleet finishes. Each vehicle owns these material instances;
+  // never recolour shared textures or the player's selectable chassis.
+  function setRaceLivery({ hull, stripe }) {
+    paint.color.setHex(hull);
+    hullCoating.color.setHex(hull);
+    accent.color.setHex(stripe);
+    for (const lamp of [goldStripMat, crimsonCoilMat, ufoNeonMat, ufoVioletMat]) {
+      lamp.color.setHex(stripe);
+      lamp.emissive.setHex(stripe);
+      lamp.emissiveIntensity = 0.28;
+    }
+    setThrusterTheme("shockwave"); // cool-white exhaust, existing tapered plume shader
+    thrusterLight.visible = false;
+    const ufo = currentChassis === "ufo", titan = currentChassis === "titan";
+    // The test canopy is a coated visor, not a transmissive windscreen.
+    // Avoid re-rendering the whole circuit for a tiny AI-only canopy.
+    if (ufo) {
+      ufoDomeMat.transmission = 0;
+      ufoDomeMat.transparent = false;
+      ufoDomeMat.opacity = 1;
+      ufoDomeMat.color.setHex(0x334856);
+      ufoDomeMat.clearcoat = 0.72;
+      ufoDomeMat.roughness = 0.25;
+      ufoDomeMat.needsUpdate = true;
+    }
+    const kit = ufo ? ufoKit : titan ? titanKit : falconKit;
+    const livery = partBatch(kit);
+    rearLamps.color.setHex(0xb3331e);
+    rearLamps.emissive.setHex(0xff3520);
+    for (const side of [-1, 1]) {
+      if (ufo) {
+        box(livery, accent, 0.058, 0.009, 0.40, side * 0.31, 0.589, 0.02, 0.003);
+        box(livery, rearLamps, 0.112, 0.025, 0.014, side * 0.23, 0.492, 0.841, 0.003);
+      } else if (titan) {
+        box(livery, accent, 0.078, 0.012, 1.08, side * 0.574, 0.702, 0.04, 0.003);
+        box(livery, rearLamps, 0.167, 0.037, 0.016, side * 0.248 - 0.14, 0.785, 1.228, 0.004);
+      } else {
+        box(livery, accent, 0.062, 0.014, 0.61, side * 0.56, 0.643, 0.12, 0.003);
+        box(livery, rearLamps, 0.198, 0.032, 0.018, side * 0.48, 1.217, 1.001, 0.004);
+      }
+    }
+    livery.attach();
+  }
+  function setRaceAttitude({ braking, pitch, roll }) {
+    rearLamps.emissiveIntensity = braking ? 3.4 : 0.54;
+    for (const body of [sprung, falconKit, titanKit, ufoKit]) {
+      if (body.visible) body.rotation.set(pitch, 0, roll);
+    }
+  }
+
   // Magnet acquisition is a straight, fine tracking line from the deck sensor.
   const lockGeo = new THREE.BufferGeometry();
   lockGeo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0.92, 0.25, 0, 0, 0], 3));
@@ -1986,6 +2036,6 @@ export function createLunarRover({ glow } = {}) {
   }
   updateSuspension();
 
-  return { rover, wheelHubs, updateSuspension, setBoostVisual, setThrusterTheme, setChassis, getChassis: () => currentChassis, setVisualEvolution, kitRack, ...sampler, aimDataDish,
+  return { rover, wheelHubs, updateSuspension, setBoostVisual, setThrusterTheme, setChassis, setRaceLivery, setRaceAttitude, getChassis: () => currentChassis, setVisualEvolution, kitRack, ...sampler, aimDataDish,
     getDataFeed: target => dataFeed.getWorldPosition(target) };
 }

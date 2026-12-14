@@ -622,6 +622,7 @@ export function addLunarBackdrop(scene, {
   const stationZ = arenaRadius * (bench.depth * Math.sin(awayAngle) + bench.side * Math.cos(awayAngle));
   const pigment = new THREE.Color();
   const sampleGround = (x, z) => sampleBackdrop(terrain, arenaRadius, x, z, pigment).elevation;
+  backdrop.userData.heightAt = (x,z) => sampleGround(x,z)+terrain.position.y+backdrop.position.y;
   const outpostRadius = Math.min(arenaRadius, 32);
   const outlands = createLunarOutlands({
     x: stationX, z: stationZ, yaw: 0.41, sampleGround, sunlight: sun,
