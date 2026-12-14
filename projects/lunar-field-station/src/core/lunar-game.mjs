@@ -31,7 +31,7 @@ import { createConstructionTransfer } from "../world/lunar-construction-transfer
 import { bindLunarFullscreen, bindLunarJoystick, bindLunarLook } from "../ui/lunar-mobile.mjs";
 import { createLunarRover, roverTireDeflection } from "../world/lunar-rover.mjs";
 import { ARENA_LIMIT, BUILD_SAMPLES, BUILD_SURVEYS, DATA_TRANSFER_SECONDS, OBSERVATORY_SAMPLES, OBSERVATORY_SURVEYS, HIT_PENALTY, POWER_SITE, RETURN_RADIUS, SURVEY_MIN_ORE, SURVEY_REQUIRED, createState, expeditionGrade, readyToUpload, step } from "../simulation/lunar-rules.mjs";
-import { buildCrystalField, buildLunarTerrain, buildStationFurniture, createGlowFactory, createReflectionEnvironment, createSharedMaterials, terrainHeight as height } from "../world/lunar-world.mjs";
+import { ARENA_RADIUS, buildCrystalField, buildLunarTerrain, buildStationFurniture, createGlowFactory, createReflectionEnvironment, createSharedMaterials, terrainHeight as height } from "../world/lunar-world.mjs";
 import { createRadarRenderer } from "../ui/lunar-radar.mjs";
 import { createArcadeSprint, createCameraJuice } from "../simulation/lunar-arcade.mjs";
 import { createExtractionMode } from "../simulation/lunar-extraction.mjs";
@@ -277,6 +277,7 @@ const campaignPlus = createCampaignPlus({
 const race = createOrbitalRaceMode({
   scene, camera, roverRig,
   createRivalRover: () => createLunarRover({ glow }),
+  terrainHeight: (x,z) => Math.hypot(x,z)<ARENA_RADIUS ? height(x,z) : backdrop.userData.heightAt(x,z),
   t,
   onPauseChange(isModal) {
     if (isModal && document.pointerLockElement === renderer.domElement) {
@@ -764,7 +765,7 @@ function setPaused(value) {
   if (paused) resumeButton.focus();
   else resumeButton.blur();
 }
-function begin(mission, playing = true) {
+function begin(mission, playing = true, raceSelect = false) {
   if (document.pointerLockElement === renderer.domElement) {
     cameraWasLocked = false;
     document.exitPointerLock();
@@ -800,7 +801,7 @@ function begin(mission, playing = true) {
     camera.updateProjectionMatrix();
     extraction.applyActiveChassis();
     tireContacts.forEach(p => { p.mesh.visible = false; });
-    race.start(extraction.activeChassis);
+    race.start(extraction.activeChassis, undefined, { select:raceSelect });
   } else {
     race.stop();
     ground.visible = true;
@@ -876,8 +877,7 @@ startExtraction?.addEventListener("click", () => {
   enterPlayView();
 });
 startRace?.addEventListener("click", () => {
-  begin("race");
-  race.openMapSelectModal();
+  begin("race",true,true);
   if (touchDevice) fullscreen.enterByDefault();
 });
 startArcade?.addEventListener("click", () => {
