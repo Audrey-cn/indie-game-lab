@@ -1834,7 +1834,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
   let active = false;
   let finishing = false;
   let finishCelebrationTimer = 0;
-  let finishRankLocked = 1;
+  let finishResult = null;
   let finished = false;
   let mapSelectOpen = false;
   let countdown = 3.2;
@@ -2111,42 +2111,28 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     kdCinematic.dataset.active = "false";
     updateRaceEngineAudio();
     onPauseChange?.(true);
-    const rank = currentRank();
-    const baseReward = [300, 210, 145, 95][rank - 1];
-    const bonusCredits = orbsCollected * 8 + takedowns * 40 + stuntsDone * 25;
-    const totalCredits = baseReward + bonusCredits;
-    let claimed = false;
+    const { rank, totalCredits, takedowns, stuntsDone, orbsCollected, raceTime, topSpeedKmh } = finishResult;
     let focusIdx = 0;
     const nextMap = RACE_MAPS[(currentMapIdx + 1) % RACE_MAPS.length];
 
-    function bankIfNeeded(mult = 1) {
-      if (claimed) return;
-      claimed = true;
-      onFinishCoins?.(totalCredits * mult, "orbital_race");
-    }
-
     function doNextMap() {
       clearPodiumKeys();
-      bankIfNeeded(1);
       podiumBackdrop.hidden = true;
       onPauseChange?.(false);
       launchRaceOnMap((currentMapIdx + 1) % RACE_MAPS.length);
     }
     function doPickMap() {
       clearPodiumKeys();
-      bankIfNeeded(1);
       openMapSelectModal();
     }
     function doHangar() {
       clearPodiumKeys();
-      bankIfNeeded(1);
       podiumBackdrop.hidden = true;
       stop();
       onOpenHangar?.();
     }
     function doMenu() {
       clearPodiumKeys();
-      bankIfNeeded(1);
       podiumBackdrop.hidden = true;
       stop();
       onExitMenu?.();
@@ -2208,7 +2194,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     applyTrackMap(mapIdx);
     finishing = false;
     finishCelebrationTimer = 0;
-    finishRankLocked = 1;
+    finishResult = null;
     finished = false;
     mapSelectOpen = false;
     countdown = 3.2;
@@ -3363,7 +3349,12 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
       // Trigger 2.45s Grand Finish Celebration (confetti fountain, golden halo ring, laurel wreath banner & victory fanfare!)
       finishing = true;
       finishCelebrationTimer = 2.45;
-      finishRankLocked = currentRank();
+      // Crossing is the single settlement point, before celebration, reload or navigation.
+      const finishRankLocked = currentRank();
+      const baseReward = [300, 210, 145, 95][finishRankLocked - 1];
+      const totalCredits = baseReward + orbsCollected * 8 + takedowns * 40 + stuntsDone * 25;
+      finishResult = { rank: finishRankLocked, totalCredits, takedowns, stuntsDone, orbsCollected, raceTime, topSpeedKmh };
+      onFinishCoins?.(totalCredits, "orbital_race");
       drifting = false;
       nitroActive = false;
       shockwaveActive = false;

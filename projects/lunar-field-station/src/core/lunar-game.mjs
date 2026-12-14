@@ -210,6 +210,7 @@ let extractionTargetGoal = null;
 let hitStopTimer = 0;
 const speedLinesFx = document.querySelector("#speed-lines-fx");
 const extraction = createExtractionMode({
+  isPlaying: () => state.phase === "playing" && !paused,
   scene, camera, height, t,
   onThrusterTheme: theme => roverRig.setThrusterTheme?.(theme),
   onChassisChange: id => {
