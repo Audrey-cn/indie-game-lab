@@ -13,125 +13,25 @@ body {
   --panel: var(--terminal-glass);
   font-family: system-ui, sans-serif;
 }
-body[data-phase="ready"] #overlay {
-  --menu-inline: max(24px, min(7vw, 112px));
-  background: linear-gradient(90deg,#03070bcb, #060c1273 34%, transparent 66%);
-}
-body[data-phase="ready"] #overlay::before {
-  content: "SELENE TERMINAL / 07   •   LUNAR SOUTH POLE";
-  color: #bec6c9;
-  border-left: 1px solid #cbd0cf;
-  font: 600 10px/1.2 var(--mono);
-}
-body[data-phase="ready"] #overlay::after {
-  content: "GROUND OPERATIONS    //    LOCAL SYSTEMS";
-  color: #aeb6bb;
-}
-body[data-phase="ready"] .briefing {
-  width: min(100%, 440px);
-  padding: clamp(16px, 2.5vw, 29px);
-  border: 1px solid var(--terminal-rule);
-  background: var(--terminal-glass);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 14px 42px #0007;
-  clip-path: none;
-  border-radius: 0;
-}
-body[data-phase="ready"] .briefing::before,
-body[data-phase="ready"] .briefing::after {
-  z-index: 1;
-  width: 10px;
-  height: 10px;
-  background: none;
-  pointer-events: none;
-}
-body[data-phase="ready"] .briefing::before { border-top: 1px solid #dddfe0; border-left: 1px solid #dddfe0; }
-body[data-phase="ready"] .briefing::after { border-bottom: 1px solid #dddfe0; border-right: 1px solid #dddfe0; }
-body[data-phase="ready"] .landing-context {
-  color: var(--terminal-muted); margin-bottom: .55rem;
-  font: 500 11px var(--mono); letter-spacing: .18em;
-}
-body[data-phase="ready"] .landing-context::before { width: 11px; height: 1px; background: #aeb6bb; box-shadow: none; }
-body[data-phase="ready"] #status {
-  color: var(--terminal-white);
-  font-size: clamp(29px, 4.3vw, 56px);
-  letter-spacing: .01em;
-  text-shadow: none;
-  line-height: 1.14;
-}
-body[data-phase="ready"] #brief { color: #c4c7c7; font-size: 14px; line-height: 1.55; }
-body[data-phase="ready"] .actions { margin: 16px 0 6px; display: grid; grid-template-columns: 1fr; }
-body[data-phase="ready"] .menu-tools {
-  display: grid; grid-template-columns: 1fr 1fr;
-  gap: 6px; width: 100%; margin-top: 5px; padding: 0; border: 0;
-}
-body[data-phase="ready"] :is(#start-campaign,#start-extraction,#start-race) {
-  display: grid; grid-template-columns: 36px minmax(0,1fr) auto;
-  grid-column: 1/-1; align-items: center; justify-content: stretch; gap: 9px;
-  box-sizing: border-box; width: 100%; text-align: left;
-  padding: 7px 12px; min-height: 46px; border-radius: 0; text-shadow: none;
-  border: 1px solid var(--terminal-rule); background: #151b23c9; color: var(--terminal-white);
-  box-shadow: none; letter-spacing: .025em; font: 560 13px/1.2 system-ui, sans-serif;
-  transform: none; overflow: visible;
-}
-body[data-phase="ready"] #start-campaign { color: #f0e4d0; border-color: #ad9574; background: #4a4232ba; }
-body[data-phase="ready"] :is(#start-campaign,#start-extraction,#start-race)::before {
-  content: attr(data-mode-code); position: static; display: grid; place-items: center;
-  height: 24px; width: auto; border-right: 1px solid #aeb6bb70; color: var(--terminal-muted);
-  font: 600 11px/1 var(--mono); background: none; transform: none; padding-right: 8px;
-}
-body[data-phase="ready"] #start-campaign::before { color: var(--terminal-amber); border-color: #ad9574; }
-body[data-phase="ready"] :is(#start-campaign,#start-extraction,#start-race)::after {
-  content: "↗"; display: block; border: 0; background: none; font: 500 14px/1 var(--mono);
-  color: inherit; transform: none; clip-path: none; box-shadow: none;
-}
-body[data-phase="ready"] :is(#start-campaign,#start-extraction,#start-race):hover {
-  background: #242b34; border-color: #b0b8ba; color: var(--terminal-white); box-shadow: none; transform: none;
-}
-body[data-phase="ready"] #start-campaign:hover { background: #544a39; border-color: #dfc79f; }
-body[data-phase="ready"] :is(#start-campaign,#start-extraction,#start-race):hover::before { transform: none; }
-body[data-phase="ready"] .menu-tools button:is(#settings-open,#manual-open) {
-  grid-column: auto; background: #10151be0; border: 1px solid var(--terminal-rule); border-radius: 0; box-shadow: none;
-  color: var(--terminal-white); transform: none;
-}
-:where(body) :is(.telemetry,#guide,#settings,#manual,.controls,.radar-legend,#marker-text,#context-prompt) {
+:where(body) :is(.telemetry,#guide,.radar-legend,#marker-text,#context-prompt) {
+  /* Generic readout panels; the play controls are scoped separately below. */
   border: 1px solid var(--terminal-rule);
   border-radius: 0;
   box-shadow: 0 5px 20px #0005;
   background: var(--terminal-glass);
   color: var(--terminal-white);
 }
-:is(#settings,#manual)::backdrop { background: #03070b84; backdrop-filter: blur(3px); }
 .hud-place::before { transform: none; width: 8px; height: 2px; box-shadow: none; background: var(--terminal-amber); }
 .hud-place, .metric dt, .utility-button { letter-spacing: .08em; }
 #radar { filter: saturate(.60); }
 #marker-arrow { clip-path: polygon(0 0,100% 0,100% 21%,58% 21%,58% 100%,42% 100%,42% 21%,0 21%); filter: none; }
 #context-prompt kbd { animation: none; background: var(--terminal-white); }
-body[data-camp-plus="true"] #camp-plus-hud :is(.camp-sonar-bar,.camp-sonar-btn,.camp-relic-pill,.camp-earth-pill,.camp-shield-box,.camp-crisis-banner),
-body[data-camp-plus="true"] #camp-plus-hud #camp-radio-card,
-body[data-camp-plus="true"] .camp-cine-stamp,
-body[data-camp-plus="true"] #guide {
-  background: var(--terminal-dark) !important; color: var(--terminal-white) !important;
-  border: 1px solid var(--terminal-rule) !important; border-radius: 0 !important;
-  box-shadow: 0 7px 24px #0008 !important; text-shadow: none !important;
-}
-body[data-camp-plus="true"] :is(.camp-radio-head,.camp-cine-stamp strong) { color: #e0c6a3; }
 body[data-camp-cine="true"] :is(#camp-radio-card,#guide), body[data-camp-radio="true"] #guide {
   visibility: hidden !important; opacity: 0 !important; transition: none !important; pointer-events: none !important;
 }
 body[data-camp-plus="true"] :is(.camp-cine-top,.camp-cine-bot) {
   background: #070b12; border-color: var(--terminal-rule);
 }
-@media (max-width: 600px) {
-  body[data-phase="ready"] #overlay { --menu-inline: 14px; padding-inline: 14px; }
-  body[data-phase="ready"] .briefing { padding: 15px; }
-  body[data-phase="ready"] #overlay::before, body[data-phase="ready"] #overlay::after { display: none; }
-}
-@media (max-height: 530px) {
-  body[data-phase="ready"] .briefing { max-height: calc(100dvh - 32px); overflow: auto; }
-  body[data-phase="ready"] #overlay::before, body[data-phase="ready"] #overlay::after { display: none; }
-}
-
 body #ext-float-layer {
   inset: max(99px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) auto auto;
   width: auto; max-width: min(340px, 68vw); overflow: visible;
@@ -145,4 +45,10 @@ body #ext-float-layer .ext-float-num {
 body #extract-hud :is(.ext-zone-pill,.ext-storm-pill,.ext-combo-pill) {
   background: var(--terminal-dark); color: var(--terminal-white);
   border: 1px solid var(--terminal-rule); border-radius: 0; box-shadow: none;
+}
+body:not([data-mission="race"]):not([data-phase="ready"]):not([data-camp-plus="true"]) .controls {
+  border: 1px solid var(--terminal-rule);
+  box-shadow: 0 5px 20px #0005;
+  background: var(--terminal-glass);
+  color: var(--terminal-white);
 }

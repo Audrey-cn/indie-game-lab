@@ -1,4 +1,6 @@
 import terminalCSS from "../ui/lunar-terminal.css";
+import visorCSS from "../ui/lunar-visor.css";
+import visorHudCSS from "../ui/lunar-visor-hud.css";
 import { installRegolithOptics, LUNAR_LENS } from "../rendering/lunar-cinematic.mjs";
 import * as THREE from "three";
 import { bakeRaceEnvironment, earthDirection, LUNAR_SUN_OFFSET } from "../rendering/three-visuals.mjs";
@@ -32,6 +34,7 @@ import { bindLunarFullscreen, bindLunarJoystick, bindLunarLook } from "../ui/lun
 import { createLunarRover, roverTireDeflection } from "../world/lunar-rover.mjs";
 import { ARENA_LIMIT, BUILD_SAMPLES, BUILD_SURVEYS, DATA_TRANSFER_SECONDS, OBSERVATORY_SAMPLES, OBSERVATORY_SURVEYS, HIT_PENALTY, POWER_SITE, RETURN_RADIUS, SURVEY_MIN_ORE, SURVEY_REQUIRED, createState, expeditionGrade, readyToUpload, step } from "../simulation/lunar-rules.mjs";
 import { ARENA_RADIUS, buildCrystalField, buildLunarTerrain, buildStationFurniture, createGlowFactory, createReflectionEnvironment, createSharedMaterials, terrainHeight as height } from "../world/lunar-world.mjs";
+import { createVisorCompass } from "../ui/lunar-visor-hud.mjs";
 import { createRadarRenderer } from "../ui/lunar-radar.mjs";
 import { createArcadeSprint, createCameraJuice } from "../simulation/lunar-arcade.mjs";
 import { createExtractionMode } from "../simulation/lunar-extraction.mjs";
@@ -65,7 +68,7 @@ function bootStep(value, label) {
 }
 
 const terminalStyle = document.createElement("style");
-terminalStyle.textContent = terminalCSS;
+terminalStyle.textContent = terminalCSS + "\n" + visorCSS + "\n" + visorHudCSS;
 document.head.append(terminalStyle);
 
 async function enterLunarStation() {
@@ -92,6 +95,10 @@ const hemi = new THREE.HemisphereLight(LUNAR_LENS.skyColor, LUNAR_LENS.groundBou
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(LUNAR_LENS.keyColor, LUNAR_LENS.key);
 sun.position.set(...LUNAR_SUN_OFFSET);
+const [solarX, solarY, solarZ] = LUNAR_SUN_OFFSET;
+const titleElevation = THREE.MathUtils.radToDeg(Math.atan2(solarY, Math.hypot(solarX, solarZ)));
+document.querySelector("#title-sun-elevation").textContent =
+  `${titleElevation < 0 ? "−" : "+"}${Math.abs(titleElevation).toFixed(1).padStart(4, "0")}°`;
 sun.castShadow = true;
 sun.shadow.mapSize.setScalar(mobileGraphics ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 0.5, far: 42 });
@@ -361,6 +368,7 @@ const scanButton = document.querySelector("#interact");
 const boostButton = document.querySelector("#boost");
 const radar = document.querySelector("#radar");
 const radarRenderer = createRadarRenderer(radar);
+const drawCompass = createVisorCompass(document.querySelector("#visor-compass"), t);
 const radarToggle = document.querySelector("#radar-toggle");
 const navigation = radar.closest(".navigation");
 let earthPhotographed = false;
@@ -905,6 +913,7 @@ resumeButton.addEventListener("click", () => {
 });
 
 function drawRadar() {
+  if (state.mission === "campaign") drawCompass(state, crystals, campaignPlus.compassRelics);
   radarRenderer.draw({
     state, crystals, hazard, navigationGoal, motionTime, arcadeTarget: arcade.target,
     extractionNodes: extraction.nodes, extractionCrates: extraction.crates,

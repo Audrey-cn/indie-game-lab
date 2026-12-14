@@ -309,13 +309,6 @@
     .landing-context { display: none; }
     .menu-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .menu-tools .utility-button { min-width: 94px; margin: 0; }
-    #start-extraction {
-      border-color: #74ffd888;
-      color: #c8fff4;
-      background: linear-gradient(135deg, #0c2628d8, #12212cd8);
-    }
-    #start-extraction:hover { border-color: #9effe8; background: linear-gradient(135deg, #133b3ee8, #193142e8); }
-
     .navigation {
       position: absolute;
       right: var(--edge);
@@ -604,20 +597,6 @@
     body:not([data-boot="ready"]) #hud,
     body:not([data-boot="ready"]) .controls { visibility: hidden; }
 
-    :is(#manual, #settings) {
-      width: min(calc(100% - 34px), 475px);
-      max-height: 85dvh;
-      overflow: auto;
-      color: var(--ivory);
-      background: #121c27;
-      border: 1px solid #809eaa80;
-      border-radius: 4px;
-      padding: clamp(16px, 4vw, 25px);
-    }
-
-    :is(#manual, #settings)::backdrop { background: #020609ad; }
-    :is(#manual, #settings) h2 { margin: 0 0 10px; font-size: 24px; }
-    #settings { width: min(340px, calc(100% - 30px)); }
     #manual h3 { margin: 16px 0 5px; font-size: 14px; color: var(--cyan); }
     #manual p { margin: 0; color: #d1dce0; font-size: 13px; line-height: 1.6; }
     .manual-actions {
@@ -730,17 +709,6 @@
       color: var(--ivory);
       font-size: 13px;
     }
-    #language-select {
-      min-height: 44px;
-      min-width: 110px;
-      padding-inline: 10px;
-      border: 1px solid #809eaa80;
-      border-radius: 3px;
-      color: var(--ivory);
-      background: #0b1721;
-      font: inherit;
-    }
-    #language-select:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
     .pause-audio { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
     .music-credit { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
     .music-credit a { color: var(--cyan); }
@@ -1014,216 +982,6 @@
       }
     }
 
-    body[data-phase="ready"] #overlay {
-      --menu-gold: #f0c987;
-      --menu-cyan: #74ffd8;
-      --menu-inline: max(var(--edge), clamp(28px, 7.2vw, 108px));
-      align-items: center;
-      padding: max(24px, var(--top)) max(var(--edge), env(safe-area-inset-right)) var(--bottom)
-        max(var(--menu-inline), env(safe-area-inset-left) + 20px);
-      background:
-        radial-gradient(ellipse 68% 92% at 14% 52%, #050a12f0 0%, #060b14b8 34%, #070d1626 66%, transparent 82%),
-        linear-gradient(0deg, #04070cc2 0%, transparent 28%),
-        linear-gradient(180deg, #04070c9e 0%, transparent 22%);
-    }
-    body[data-phase="ready"] #overlay::before {
-      content: "SELENE-07 // SOUTH POLE SECTOR · 89.4°S 142.8°E // WEBGL 2.0 HDR";
-      position: fixed;
-      top: max(16px, env(safe-area-inset-top));
-      left: var(--menu-inline);
-      font: 600 10px/1 var(--mono);
-      letter-spacing: .20em;
-      color: #93b5bc99;
-      padding-left: 14px;
-      border-left: 2px solid var(--menu-cyan);
-      pointer-events: none;
-    }
-    body[data-phase="ready"] #overlay::after {
-      content: "1/6G PHYSICS · 120HZ SUSPENSION · REAL-TIME ORBITAL VIEW";
-      position: fixed;
-      bottom: max(16px, env(safe-area-inset-bottom));
-      left: var(--menu-inline);
-      font: 500 9.5px/1 var(--mono);
-      letter-spacing: .18em;
-      color: #829ea870;
-      pointer-events: none;
-    }
-    body[data-phase="ready"] .briefing {
-      position: relative;
-      width: min(100%, 400px);
-      padding: 24px 26px 26px;
-      background: linear-gradient(155deg, #0b1420cc 0%, #070d16b0 100%);
-      backdrop-filter: blur(12px);
-      border: 1px solid #96b9c42e;
-      clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
-      box-shadow: 0 24px 64px #000a, inset 0 1px 0 #ffffff1c;
-    }
-    body[data-phase="ready"] .briefing::before {
-      content: "";
-      display: block;
-      position: absolute;
-      top: 0; left: 0;
-      width: 68px; height: 2px;
-      margin: 0;
-      background: linear-gradient(90deg, var(--menu-cyan), transparent);
-      box-shadow: 0 0 14px #74ffd888;
-    }
-    body[data-phase="ready"] .briefing::after {
-      content: "";
-      position: absolute;
-      bottom: 0; right: 0;
-      width: 52px; height: 2px;
-      background: linear-gradient(270deg, var(--menu-gold), transparent);
-    }
-
-    body[data-phase="ready"] .landing-context {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin: 0 0 10px;
-      color: var(--menu-gold);
-      font: 650 11px/1 var(--mono);
-      letter-spacing: .24em;
-      text-transform: uppercase;
-      text-shadow: 0 2px 12px #000;
-    }
-    .landing-context::before {
-      content: "";
-      display: block;
-      width: 18px;
-      height: 2px;
-      background: var(--menu-cyan);
-      box-shadow: 0 0 8px var(--menu-cyan);
-    }
-    body[data-phase="ready"] #status {
-      margin: 0 0 10px;
-      font-size: clamp(38px, 4.6vw, 60px);
-      font-weight: 800;
-      letter-spacing: .04em;
-      line-height: 1.06;
-      white-space: nowrap;
-      background: linear-gradient(180deg, #ffffff 0%, #f1eadc 58%, #bfb7a6 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      filter: drop-shadow(0 6px 24px #000c);
-    }
-    body[data-phase="ready"] #brief {
-      max-width: 28em;
-      color: #c2d1d6;
-      font-size: clamp(12.5px, 1.05vw, 14px);
-      line-height: 1.65;
-      text-wrap: balance;
-      text-shadow: 0 2px 10px #000a;
-    }
-    body[data-phase="ready"] .actions {
-      width: 100%;
-      margin-top: 22px;
-    }
-    body[data-phase="ready"] #start-campaign {
-      position: relative;
-      overflow: hidden;
-      width: 100%;
-      min-height: 58px;
-      padding: 12px 18px 12px 20px;
-      border: 1px solid #ffe4b5;
-      border-radius: 0;
-      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-      color: #121519;
-      background: linear-gradient(108deg, #f3d7a4 0%, #fbf0da 62%, #ebd0a0 100%);
-      box-shadow: 0 10px 30px #0008, inset 0 1px 0 #ffffffcc;
-      font-size: 15px;
-      font-weight: 780;
-      letter-spacing: .08em;
-      transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
-    }
-    body[data-phase="ready"] #start-campaign::before {
-      content: "";
-      position: absolute;
-      inset: 0 -40%;
-      background: linear-gradient(110deg, transparent 40%, #ffffff66 50%, transparent 60%);
-      transform: translateX(-80%);
-      transition: transform .52s ease;
-    }
-    body[data-phase="ready"] #start-campaign:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 14px 36px #f0c98744, inset 0 1px 0 #fff;
-      filter: brightness(1.04);
-    }
-    body[data-phase="ready"] #start-campaign:hover::before { transform: translateX(80%); }
-    body[data-phase="ready"] #start-campaign::after { width: 8px; height: 8px; }
-    body[data-phase="ready"] .menu-tools {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 9px;
-      width: 100%;
-      margin-top: 10px;
-    }
-    body[data-phase="ready"] .menu-tools .utility-button {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      width: 100%;
-      min-width: 0;
-      min-height: 44px;
-      padding: 0 14px;
-      border: 1px solid #96b8c436;
-      border-radius: 0;
-      clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
-      background: #0d1824b8;
-      color: #dce7ea;
-      font-size: 12.5px;
-      font-weight: 600;
-      letter-spacing: .06em;
-      text-align: start;
-      transition: background .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
-    }
-    body[data-phase="ready"] .menu-tools .utility-button:hover {
-      background: #172a3ce0;
-      border-color: #94edeb77;
-      color: #ffffff;
-      transform: translateY(-1px);
-    }
-    body[data-phase="ready"] #start-extraction {
-      grid-column: 1 / -1;
-      min-height: 54px;
-      padding: 0 18px 0 20px;
-      border: 1px solid #74ffd888;
-      border-left: 3px solid #74ffd8;
-      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-      background: linear-gradient(108deg, #0b2b30e0 0%, #102030dd 64%, #1a2433d8 100%);
-      color: #d6fff6;
-      font-size: 14.5px;
-      font-weight: 720;
-      letter-spacing: .07em;
-      box-shadow: 0 10px 26px #0007, inset 0 1px 0 #74ffd833;
-    }
-    body[data-phase="ready"] #start-extraction:hover {
-      background: linear-gradient(108deg, #114046eb 0%, #163046ea 64%, #243347e4 100%);
-      border-color: #9effe8;
-      box-shadow: 0 14px 34px #74ffd833, inset 0 1px 0 #74ffd855;
-      transform: translateY(-2px);
-    }
-    body[data-phase="ready"] #start-race {
-      grid-column: 1 / -1;
-      min-height: 50px;
-      padding: 0 18px 0 20px;
-      border: 1px solid #c57cff99;
-      border-left: 3px solid #d97bff;
-      clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
-      background: linear-gradient(108deg, #27103ce0 0%, #191536dd 58%, #341d2ad8 100%);
-      color: #f6e2ff;
-      font-size: 14px;
-      font-weight: 720;
-      letter-spacing: .07em;
-      box-shadow: 0 10px 26px #0007, inset 0 1px 0 #d97bff33;
-    }
-    body[data-phase="ready"] #start-race:hover {
-      background: linear-gradient(108deg, #3a1759eb 0%, #251d4dea 58%, #4b2638e4 100%);
-      border-color: #ebb5ff;
-      box-shadow: 0 14px 34px #c57cff44, inset 0 1px 0 #ebb5ff55;
-      transform: translateY(-2px);
-    }
     body[data-mission="race"] :is(#hud, .navigation, #mission-marker, #look-lock, .touch-buttons) { display: none !important; }
     #speed-lines-fx {
       position: fixed;
@@ -1263,70 +1021,10 @@
       50% { transform: scale(1.06) rotate(2.5deg); }
       100% { transform: scale(1.0) rotate(0deg); }
     }
-    body[data-phase="ready"] .menu-tools .utility-button::after {
-      content: "";
-      width: 6px;
-      height: 6px;
-      border-top: 1.5px solid currentColor;
-      border-right: 1.5px solid currentColor;
-      opacity: .72;
-      transform: rotate(45deg);
-    }
-    body[data-phase="ready"] :is(#start-campaign, .menu-tools button):focus-visible {
-      outline: 2px solid var(--menu-cyan);
-      outline-offset: 3px;
-    }
-
-    @media (orientation: portrait) {
-      body[data-phase="ready"] #overlay {
-        --menu-side: clamp(20px, 7vw, 57px);
-        align-items: end;
-        padding: var(--top) max(var(--menu-side), env(safe-area-inset-right) + 16px) calc(var(--bottom) + 15px)
-          max(var(--menu-side), env(safe-area-inset-left) + 16px);
-        background: linear-gradient(0deg, #080c11 3%, #080c11ed 24%, #080c1150 55%, transparent 76%);
-      }
-      body[data-phase="ready"] .briefing { width: min(100%, 440px); }
-      body[data-phase="ready"] #status { font-size: clamp(38px, 12vw, 75px); }
-      body[data-phase="ready"] #brief { max-width: 25em; }
-      body[data-phase="ready"] :is(.actions, .menu-tools) { width: 100%; }
-      body[data-phase="ready"] .menu-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-      body[data-phase="ready"] .menu-tools .utility-button { padding-inline: 7px; }
-      :is(#title-poster, #title-cinematic) {
-        height: min(72%, 740px);
-        object-position: 93% 51%;
-        mask-image: linear-gradient(black 67%, transparent 100%);
-      }
-    }
-    @media (orientation: landscape) and (max-height: 480px) {
-      body[data-phase="ready"] #overlay {
-        --menu-inline: clamp(25px, 5vw, 72px);
-        padding-block: max(16px, var(--top)) var(--bottom);
-        background: linear-gradient(90deg, #080c11fa, #080c11ed 22%, #080c118c 41%, transparent 76%);
-      }
-      body[data-phase="ready"] .briefing { width: clamp(216px, 39vw, 340px); }
-      body[data-phase="ready"] .landing-context { margin-bottom: 9px; font-size: 10px; }
-      body[data-phase="ready"] #status { margin-bottom: 10px; font-size: clamp(34px, 9.2vh, 52px); }
-      body[data-phase="ready"] #brief { font-size: 12px; line-height: 1.5; }
-      body[data-phase="ready"] .actions { margin-top: clamp(11px, 4vh, 21px); }
-      body[data-phase="ready"] #start-campaign { min-height: 46px; }
-      body[data-phase="ready"] .menu-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin-top: 6px; }
-      body[data-phase="ready"] .menu-tools .utility-button { padding-inline: 8px; }
-      :is(#title-poster, #title-cinematic) { object-position: 67% 75%; }
-    }
-    html[lang="en"] body[data-phase="ready"] #status {
-      max-width: 11ch;
-      font-size: clamp(40px, 5.8vw, 84px);
-      letter-spacing: -.025em;
-      white-space: normal;
-      text-wrap: balance;
-    }
     html[lang="en"] #marker-text {
       max-width: min(80vw, 310px);
       white-space: normal;
       text-align: center;
-    }
-    @media (orientation: landscape) and (max-height: 480px) {
-      html[lang="en"] body[data-phase="ready"] #status { font-size: clamp(30px, 8.2vh, 47px); }
     }
     @media (prefers-reduced-motion: reduce) {
       button, .joystick-puck { transition: none; }
@@ -1353,6 +1051,7 @@
   </section>
 
   <header id="hud" aria-label="任务读数" data-l10n-aria-label="Mission telemetry">
+    <canvas id="visor-compass" role="img" aria-label="车头方位" data-l10n-aria-label="Heading"></canvas>
     <div class="mission-context">
       <div class="hud-place" data-l10n="Lunar South Pole">月球南极勘探区</div>
       <button type="button" id="pause" class="utility-button" aria-label="暂停" data-l10n-aria-label="Pause" title="暂停（Esc）" data-l10n-title="Pause (Esc)"><span aria-hidden="true"></span></button>
@@ -1401,27 +1100,45 @@
   </header>
 
   <main id="overlay" aria-labelledby="status">
+    <div class="title-registration" aria-hidden="true"><span>SELENE MISSION SYSTEMS</span><span>OPS / 07</span></div>
     <div class="briefing">
-      <p class="landing-context" data-l10n="Lunar South Pole">月球南极</p>
+      <p class="landing-context"><span aria-hidden="true">07 /</span><span data-l10n="Lunar South Pole">月球南极</span></p>
       <h1 id="status" aria-live="polite">月面采集站</h1>
+      <p class="title-subtitle" aria-hidden="true">LUNAR FIELD STATION</p>
       <p id="brief">驾驶月球车，勘测南极地形或扩建基地。</p>
       <p id="mission-debrief" hidden></p>
       <div class="actions">
-        <button type="button" id="start-campaign" data-mode-code="01" data-l10n="Start expedition">开始完整任务</button>
+        <button type="button" id="start-campaign" data-mode-code="01" aria-describedby="mission-campaign">
+          <span class="mission-name" data-l10n="Start expedition">开始完整任务</span>
+          <span class="mission-spec" id="mission-campaign" data-l10n="SURVEY / BUILD">勘测 / 建站</span>
+        </button>
+        <button type="button" id="start-extraction" data-mode-code="02" aria-describedby="mission-extraction">
+          <span class="mission-name" data-l10n="Roguelite Extraction">深空搜打撤 · 肉鸽远征</span>
+          <span class="mission-spec" id="mission-extraction" data-l10n="SALVAGE / EVAC">回收 / 撤离</span>
+        </button>
+        <button type="button" id="start-race" data-mode-code="03" aria-describedby="mission-race">
+          <span class="mission-name" data-l10n="Orbital Mag-Lev GP">星际磁吸竞速 · 狂野轨道</span>
+          <span class="mission-spec" id="mission-race" data-l10n="MAGLEV / 3 LAPS">磁浮 / 3 圈</span>
+        </button>
         <button type="button" id="resume" data-l10n="Resume mission" hidden>继续任务</button>
         <button type="button" id="restart" data-l10n="Restart mission" hidden>重新出发</button>
         <button type="button" id="main-menu" data-l10n="Main menu" hidden>返回首页</button>
       </div>
       <nav class="menu-tools" aria-label="游戏菜单" data-l10n-aria-label="Game menu">
-        <button type="button" id="start-extraction" data-mode-code="02" class="utility-button" data-l10n="Roguelite Extraction">深空搜打撤 · 肉鸽远征</button>
-        <button type="button" id="start-race" data-mode-code="03" class="utility-button" data-l10n="Orbital Mag-Lev GP">星际磁吸竞速 · 航天试车场</button>
         <button type="button" id="settings-open" class="utility-button" data-l10n="Settings">设置</button>
         <button type="button" id="manual-open" class="utility-button" data-l10n="Field manual">操作手册</button>
       </nav>
     </div>
+    <dl class="title-telemetry" aria-label="模拟场站遥测" data-l10n-aria-label="Simulated station telemetry">
+      <div><dt data-l10n="SITE COORD">场站坐标</dt><dd>89.4°S / 142.8°E</dd></div>
+      <div><dt data-l10n="SURFACE REF">月表参考温度</dt><dd>−173 °C</dd></div>
+      <div><dt data-l10n="SUN EL">太阳高度角</dt><dd id="title-sun-elevation">+05.0°</dd></div>
+      <div><dt data-l10n="LINK">链路</dt><dd class="title-offline" data-l10n="LOCAL / OFFLINE">本地 / 离线</dd></div>
+    </dl>
   </main>
 
-  <dialog id="settings" aria-labelledby="settings-title">
+  <dialog id="settings" class="visor-dialog" data-visor-size="settings" aria-labelledby="settings-title">
+    <div class="visor-dialog-kicker" aria-hidden="true">SELENE / SYS CONFIG</div>
     <h2 id="settings-title" data-l10n="Settings">游戏设置</h2>
     <label class="locale-option" for="language-select">
       <span data-l10n="Language">界面语言 / Language</span>
@@ -1443,10 +1160,11 @@
       <button type="button" id="debug-toggle" class="utility-button" aria-pressed="false" data-l10n="Render debug (F2)">渲染调试 (F2)</button>
       <button type="button" id="fullscreen-toggle" class="utility-button" hidden>进入全屏</button>
     </div>
-    <form method="dialog" class="manual-actions"><button class="utility-button" data-l10n="Back">返回</button></form>
+    <form method="dialog" class="manual-actions"><button class="utility-button visor-primary" data-l10n="Back">返回</button></form>
   </dialog>
 
-  <dialog id="manual" aria-labelledby="manual-title">
+  <dialog id="manual" class="visor-dialog" data-visor-size="manual" aria-labelledby="manual-title">
+    <div class="visor-dialog-kicker" aria-hidden="true">SELENE / FIELD PROCEDURE</div>
     <h2 id="manual-title" data-l10n="Lunar field manual">月面操作手册</h2>
     <h3 data-l10n="Driving and braking">驾驶与刹车</h3>
     <p id="manual-drive" data-l10n="Drive with WASD or the arrow keys. Press Space to brake and Shift to boost. Move the mouse to look around. Esc pauses and releases the mouse. Click the scene to regain camera control.">WASD 或方向键驾驶，空格刹车，Shift 推进。移动鼠标观察，Esc 暂停并释放鼠标。如鼠标已释放，点击画面即可继续控制镜头。</p>
@@ -1458,7 +1176,7 @@
     <p id="manual-earth" data-l10n="Find the observation point marked as the observation site on the radar. Stop and press E to open the viewfinder. Scroll to zoom and use the side arrows to switch bands or open the wide view. Analyze and download images after capture.">前往雷达标出的地球观测台。停稳后按 E 打开取景器，滚轮变焦，两侧箭头切换波段与地球全景。拍摄后可查看分析并下载照片。</p>
     <form method="dialog" class="manual-actions">
       <button type="button" id="guide-toggle" class="utility-button" aria-pressed="true">随行引导开</button>
-      <button class="utility-button" data-l10n="Close manual">关闭手册</button>
+      <button class="utility-button visor-primary" data-l10n="Close manual">关闭手册</button>
     </form>
   </dialog>
 

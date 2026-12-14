@@ -9,6 +9,7 @@
     "build:qa": "node scripts/pack-three-demo.mjs --qa",
     "qa:campaign": "node scripts/lunar-campaign-qa.mjs lunar-qa.html",
     "qa:earth": "node scripts/check-earth-immersive.mjs lunar-qa.html",
+    "qa:visor": "node scripts/check-visor-offline.mjs",
     "qa:bench": "node scripts/lunar-benchmark-qa.mjs"
   },
   "dependencies": {

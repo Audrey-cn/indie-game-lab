@@ -6,11 +6,12 @@ const RADAR_INSET = 12;
 
 export function createRadarRenderer(canvas) {
   const ctx = canvas.getContext("2d");
+  const side = canvas.width, middle = side * .5;
+  let scale;
 
   function signal(x, z, size, color, outline = false) {
-    const scale = (canvas.width * 0.5 - RADAR_INSET) / ARENA_LIMIT;
     ctx.beginPath();
-    ctx.arc(canvas.width * 0.5 + x * scale, canvas.height * 0.5 + z * scale, size, 0, Math.PI * 2);
+    ctx.arc(middle + x * scale, middle + z * scale, size, 0, Math.PI * 2);
     if (outline) {
       ctx.strokeStyle = color;
       ctx.stroke();
@@ -21,13 +22,37 @@ export function createRadarRenderer(canvas) {
   }
 
   function draw({ state, crystals, hazard, navigationGoal, motionTime, arcadeTarget, extractionNodes, extractionCrates, extractionGates, extractionUnbanked, extractionStormRadius }) {
-    const side = canvas.width, middle = side * 0.5;
-    const scale = (middle - RADAR_INSET) / ARENA_LIMIT;
+    const visor = state.mission === "campaign";
+    const ratio = visor ? 2 : 1;
+    if (canvas.width !== side * ratio) {
+      canvas.width = canvas.height = side * ratio;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    }
+    // Round scope: fit the entire square playfield including the arrow at its corners.
+    scale = visor ? (middle - 8) / (ARENA_LIMIT * Math.SQRT2) : (middle - RADAR_INSET) / ARENA_LIMIT;
     ctx.clearRect(0, 0, side, side);
     ctx.strokeStyle = "#94b5c437";
     ctx.lineWidth = 1;
-    ctx.strokeRect(RADAR_INSET, RADAR_INSET, side - 2 * RADAR_INSET, side - 2 * RADAR_INSET);
-    signal(0, 0, 33, "#94b5c425", true);
+    if (visor) {
+      ctx.save();
+      ctx.translate(middle, middle);
+      ctx.strokeStyle = "#cae7f766";
+      ctx.beginPath();
+      for (let i = 0; i < 36; i++) {
+        if (i) {
+          ctx.moveTo(0, 2 - middle);
+          ctx.lineTo(0, (i % 3 === 0 ? 8 : 5) - middle);
+        }
+        ctx.rotate(Math.PI / 18);
+      }
+      ctx.stroke();
+      ctx.restore();
+      signal(0, 0, 48, "#bad7eb54", true);
+      signal(0, 0, 24, "#bad7eb3b", true);
+    } else {
+      ctx.strokeRect(RADAR_INSET, RADAR_INSET, side - 2 * RADAR_INSET, side - 2 * RADAR_INSET);
+      signal(0, 0, 33, "#94b5c425", true);
+    }
     ctx.fillStyle = "#a5aab0";
     ctx.textAlign = "center";
     ctx.font = "8px monospace";

@@ -765,6 +765,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
   hud.innerHTML = `
     <div class="race-top-left">
       <div class="race-pos-badge">
+        <span class="race-micro-label">${t("名次", "POSITION")}</span>
         <span id="race-pos-num" class="race-pos-num">1st</span>
         <span class="race-pos-sub">/ 4</span>
       </div>
@@ -778,15 +779,17 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
       <canvas id="race-minimap" class="race-minimap" width="124" height="124"></canvas>
       <button type="button" id="race-quit" class="race-quit-btn">${t("退出赛事 [Esc]", "Exit Race [Esc]")}</button>
     </div>
-    <div id="race-status-toast" class="race-status-toast"></div>
-    <div id="race-live-badge" class="race-live-badge"></div>
-    <div id="race-rival-alert" class="race-rival-alert"></div>
-    <div id="race-shock-prompt" class="race-shock-prompt" data-show="false">${t("脉冲就绪 / [空格] 释放", "PULSE ARMED / [SPACE] RELEASE")}</div>
-    <div id="race-finish-wreath" class="race-finish-wreath" data-show="false">
-      <strong id="race-finish-title">${t("计时确认", "TIMING CONFIRMED")}</strong>
-      <span id="race-finish-sub">SELENE RANGE / FINISH TELEMETRY</span>
+    <div class="race-message-lane">
+      <div id="race-status-toast" class="race-status-toast"></div>
+      <div id="race-live-badge" class="race-live-badge"></div>
+      <div id="race-rival-alert" class="race-rival-alert"></div>
+      <div id="race-shock-prompt" class="race-shock-prompt" data-show="false">${t("脉冲就绪 / [空格] 释放", "PULSE ARMED / [SPACE] RELEASE")}</div>
+      <div id="race-finish-wreath" class="race-finish-wreath" data-show="false">
+        <strong id="race-finish-title">${t("计时确认", "TIMING CONFIRMED")}</strong>
+        <span id="race-finish-sub">SELENE RANGE / FINISH TELEMETRY</span>
+      </div>
+      <div id="race-center-banner" class="race-center-banner"></div>
     </div>
-    <div id="race-center-banner" class="race-center-banner"></div>
     <div class="race-mobile-btns">
       <button type="button" id="race-touch-drift" class="race-touch-btn drift">DRIFT<br>STUNT</button>
       <button type="button" id="race-touch-nitro" class="race-touch-btn">NITRO</button>
@@ -802,7 +805,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
         </div>
         <span id="race-nitro-state" class="race-nitro-state">NITRO 45%</span>
       </div>
-      <div class="race-nitro-track">
+      <div class="race-nitro-track" role="meter" aria-label="${t("氮气", "Nitro")}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="45">
         <div id="race-nitro-fill" class="race-nitro-fill"></div>
         <div class="race-nitro-thresh" title="Shockwave 70%"></div>
       </div>
@@ -853,8 +856,19 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
 
   const podiumBackdrop = document.createElement("div");
   podiumBackdrop.id = "race-podium-backdrop";
+  podiumBackdrop.className = "visor-dialog-scrim";
   podiumBackdrop.hidden = true;
   document.body.append(podiumBackdrop);
+  podiumBackdrop.addEventListener("keydown", event => {
+    if (event.key !== "Tab" || podiumBackdrop.hidden) return;
+    const actions = [...podiumBackdrop.querySelectorAll("button:not([disabled]):not([hidden])")];
+    const edge = event.shiftKey ? actions[0] : actions.at(-1);
+    const wrap = event.shiftKey ? actions.at(-1) : actions[0];
+    if (wrap && (document.activeElement === edge || !actions.includes(document.activeElement))) {
+      event.preventDefault();
+      wrap.focus();
+    }
+  });
 
   let active = false;
   let finishing = false;
@@ -1016,7 +1030,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
     }
     ctx.closePath();
     ctx.strokeStyle = `${track.mapDef.swatch}88`;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 2.5;
     ctx.stroke();
 
     for (const rv of rivals) {
@@ -1063,9 +1077,9 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
 
     function renderMapSelect() {
       podiumBackdrop.innerHTML = `
-        <section class="race-podium-card" role="dialog" aria-modal="true" aria-labelledby="race-dialog-title">
+        <section class="race-podium-card visor-dialog" data-visor-size="race" role="dialog" aria-modal="true" aria-labelledby="race-dialog-title">
           <header class="race-terminal-heading">
-            <span class="race-kicker">SELENE TERMINAL / MAGLEV PROVING PROGRAM</span>
+            <span class="race-kicker visor-dialog-kicker">SELENE TERMINAL / MAGLEV PROVING PROGRAM</span>
             <h2 id="race-dialog-title">${t("选择赛道", "Select circuit")}</h2>
             <span class="race-terminal-help">${t("3 条测试线路 / 每场 3 圈", "3 certified circuits / 3 laps per heat")}</span>
           </header>
@@ -1083,7 +1097,7 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
           </div>
           <footer class="race-map-actions">
             <span class="race-terminal-help">${t("[← / → / A / D] 选择 · [Enter / 空格] 发车 · [1 / 2 / 3] 快捷键", "[← / → / A / D] Select · [Enter / Space] Deploy · [1 / 2 / 3] Circuit")}</span>
-            <button type="button" class="ext-btn" id="race-map-cancel">${t("返回首页", "Main Menu")}</button>
+            <button type="button" id="race-map-cancel">${t("返回首页", "Main Menu")}</button>
           </footer>
         </section>
       `;
@@ -1165,9 +1179,9 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
 
     function renderPodium() {
       podiumBackdrop.innerHTML = `
-        <section class="race-podium-card" role="dialog" aria-modal="true" aria-labelledby="race-dialog-title">
+        <section class="race-podium-card visor-dialog" data-visor-size="race" role="dialog" aria-modal="true" aria-labelledby="race-dialog-title">
           <header class="race-terminal-heading">
-            <span class="race-kicker">${track.mapDef.code} / TELEMETRY VERIFIED</span>
+            <span class="race-kicker visor-dialog-kicker">${track.mapDef.code} / TELEMETRY VERIFIED</span>
             <h2 id="race-dialog-title" class="race-podium-rank">${t(`第 ${rank} 名完赛`, `${rankSuffix(rank).toUpperCase()} PLACE`)}</h2>
             <span class="race-terminal-summary">${t(`+ ${totalCredits} CR 已入账 · 击倒 ${takedowns} 次 / 特技 ${stuntsDone} 次 / 氦-3 ${orbsCollected} 支`, `+ ${totalCredits} CR settled · ${takedowns} Knockdowns / ${stuntsDone} Stunts / ${orbsCollected} He-3 Cells`)}</span>
           </header>
@@ -1178,10 +1192,10 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
             <div class="race-podium-stat"><span>${t("总奖金", "CREDITS")}</span><strong>+${totalCredits} CR</strong></div>
           </div>
           <div class="race-podium-actions">
-            <button type="button" class="ext-btn primary" id="race-next-map" data-kb-focus="${focusIdx === 0}">${t(`下一张图：${nextMap.name} [Enter]`, `Next: ${nextMap.nameEn} [Enter]`)}</button>
-            <button type="button" class="ext-btn" id="race-pick-map" data-kb-focus="${focusIdx === 1}">${t("自选赛道 (3张)", "Select Circuit (3)")}</button>
-            <button type="button" class="ext-btn" id="race-hangar" data-kb-focus="${focusIdx === 2}">${t("进入机库改装", "Open 3D Hangar")}</button>
-            <button type="button" class="ext-btn" id="race-menu" data-kb-focus="${focusIdx === 3}">${t("返回首页", "Main Menu")}</button>
+            <button type="button" class="visor-primary" id="race-next-map" data-kb-focus="${focusIdx === 0}">${t(`下一张图：${nextMap.name} [Enter]`, `Next: ${nextMap.nameEn} [Enter]`)}</button>
+            <button type="button" id="race-pick-map" data-kb-focus="${focusIdx === 1}">${t("自选赛道 (3张)", "Select Circuit (3)")}</button>
+            <button type="button" id="race-hangar" data-kb-focus="${focusIdx === 2}">${t("进入机库改装", "Open 3D Hangar")}</button>
+            <button type="button" id="race-menu" data-kb-focus="${focusIdx === 3}">${t("返回首页", "Main Menu")}</button>
           </div>
           <div class="race-terminal-help">${t("[← / → / A / D] 切换选项 · [Enter / 空格] 确认", "[← / → / A / D] Switch · [Enter / Space] Confirm")}</div>
         </section>
@@ -2373,7 +2387,9 @@ export function createOrbitalRaceMode({ scene, camera, roverRig, createRivalRove
       : `LAP ${lap} / ${TOTAL_LAPS}`;
     speedValEl.textContent = String(speedKmh).padStart(3, "0");
     gearPillEl.textContent = shockwaveActive ? "MAX" : nitroActive ? "N2O" : `G${currentGear}`;
-    nitroFillEl.style.width = `${Math.round(nitro)}%`;
+    const nitroPercent = String(Math.round(nitro));
+    nitroFillEl.style.width = `${nitroPercent}%`;
+    if (nitroTrackEl.getAttribute("aria-valuenow") !== nitroPercent) nitroTrackEl.setAttribute("aria-valuenow", nitroPercent);
     touchShockBtn.disabled = nitro < 70 || shockwaveActive;
     const showShockPrompt = nitro >= 70 && !shockwaveActive && !nitroActive && !finishing && kdCamTimer <= 0;
     shockPromptEl.dataset.show = String(showShockPrompt);

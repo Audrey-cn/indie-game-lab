@@ -50,351 +50,6 @@ const RELIC_DEFS = [
   },
 ];
 
-function injectCampaignPlusStyles() {
-  if (document.getElementById("lunar-camp-plus-styles")) return;
-  const style = document.createElement("style");
-  style.id = "lunar-camp-plus-styles";
-  style.textContent = `
-    #camp-plus-hud {
-      position: fixed;
-      inset: 0;
-      z-index: 62;
-      pointer-events: none;
-      font-family: "IBM Plex Mono", Inter, "PingFang SC", system-ui, sans-serif;
-    }
-    #camp-plus-hud[hidden] { display: none !important; }
-    .camp-sonar-bar {
-      position: absolute;
-      left: 50%;
-      bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px));
-      transform: translateX(-50%);
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      pointer-events: auto;
-    }
-    .camp-sonar-btn {
-      padding: 7px 13px;
-      border: 1px solid #74ffd888;
-      clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
-      background: linear-gradient(110deg, #091d28e8, #103242e8);
-      color: #c8fff4;
-      font: 700 11px/1.1 inherit;
-      letter-spacing: .07em;
-      cursor: pointer;
-      box-shadow: 0 6px 20px #000a, 0 0 16px #74ffd822;
-      transition: transform .12s ease, border-color .14s ease, box-shadow .14s ease;
-      white-space: nowrap;
-    }
-    .camp-sonar-btn:hover:not(:disabled) {
-      transform: translateY(-2px);
-      border-color: #a8fff0;
-      box-shadow: 0 8px 24px #000c, 0 0 22px #74ffd855;
-    }
-    .camp-sonar-btn:disabled { opacity: .55; cursor: default; }
-    .camp-shield-box {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 11px;
-      border: 1px solid #5eead466;
-      background: #071724e4;
-      box-shadow: 0 6px 18px #000a;
-      transition: border-color .18s ease, box-shadow .18s ease;
-    }
-    .camp-shield-box[data-state="recharging"] {
-      border-color: #74ffd8;
-      box-shadow: 0 0 20px #74ffd866, inset 0 0 12px #74ffd822;
-    }
-    .camp-shield-box[data-state="low"] {
-      border-color: #ff6b4a;
-      box-shadow: 0 0 18px #ff552277;
-    }
-    .camp-shield-label {
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: .07em;
-      color: #9bf7ec;
-      white-space: nowrap;
-    }
-    .camp-shield-box[data-state="recharging"] .camp-shield-label { color: #74ffd8; }
-    .camp-shield-box[data-state="low"] .camp-shield-label { color: #ff9c85; }
-    .camp-shield-track {
-      position: relative;
-      width: 96px;
-      height: 8px;
-      background: #0f2233;
-      border: 1px solid #74ffd833;
-      overflow: hidden;
-    }
-    .camp-shield-fill {
-      height: 100%;
-      width: 100%;
-      background: linear-gradient(90deg, #22d3ee, #74ffd8);
-      box-shadow: 0 0 10px #5eead488;
-      transition: width .12s linear, background .18s ease;
-    }
-    .camp-shield-box[data-state="recharging"] .camp-shield-fill {
-      background: linear-gradient(90deg, #38bdf8, #74ffd8, #fff6c2, #74ffd8);
-      background-size: 200% 100%;
-      animation: campShieldFlow .9s linear infinite;
-    }
-    .camp-shield-box[data-state="low"] .camp-shield-fill {
-      background: linear-gradient(90deg, #ef4444, #fb923c);
-      box-shadow: 0 0 12px #ef4444aa;
-    }
-    @keyframes campShieldFlow { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
-    .camp-shield-val {
-      font-size: 10.5px;
-      font-weight: 800;
-      color: #e6fffb;
-      min-width: 34px;
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-    .camp-relic-pill {
-      padding: 6px 10px;
-      border: 1px solid #ffd77855;
-      background: #14120ae0;
-      color: #ffe49c;
-      font-size: 10.5px;
-      font-weight: 700;
-      letter-spacing: .07em;
-      white-space: nowrap;
-    }
-    .camp-earth-pill {
-      padding: 6px 10px;
-      border: 1px solid #68d8ff77;
-      background: linear-gradient(110deg, #071928e6, #0d2b44e6);
-      color: #b7ecff;
-      font: 700 10.5px/1.1 inherit;
-      letter-spacing: .06em;
-      white-space: nowrap;
-      cursor: pointer;
-      box-shadow: 0 4px 16px #000a, 0 0 14px #38bdf822;
-      transition: transform .12s ease, border-color .16s ease, box-shadow .16s ease;
-    }
-    .camp-earth-pill:hover {
-      transform: translateY(-1px);
-      border-color: #9ce6ff;
-      box-shadow: 0 6px 20px #000c, 0 0 18px #38bdf844;
-    }
-    .camp-earth-pill[data-done="true"] {
-      border-color: #74ffd888;
-      background: #08221ee0;
-      color: #9bf7ec;
-    }
-    .camp-crisis-banner {
-      position: absolute;
-      top: max(72px, calc(env(safe-area-inset-top) + 66px));
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 9px 20px;
-      border: 1.5px solid #ff6b4a;
-      clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%, 0 12px);
-      background: linear-gradient(120deg, #3c0d0ae8, #58180de8);
-      color: #ffe3d6;
-      font-size: 12.5px;
-      font-weight: 800;
-      letter-spacing: .10em;
-      text-align: center;
-      box-shadow: 0 0 32px #ff4d2288, 0 10px 28px #000c;
-      opacity: 0;
-      transition: opacity .22s ease;
-      white-space: nowrap;
-    }
-    .camp-crisis-banner[data-show="true"] { opacity: 1; }
-    .camp-crisis-banner[data-tone="safe"] {
-      border-color: #74ffd8;
-      background: linear-gradient(120deg, #07292ee8, #0c3d3de8);
-      color: #d6fff6;
-      box-shadow: 0 0 28px #74ffd877, 0 10px 28px #000c;
-    }
-    .camp-crisis-banner[data-tone="meteor"] {
-      border-color: #ffd275;
-      background: linear-gradient(120deg, #321f08e8, #4d2c0ae8);
-      color: #fff0c2;
-      box-shadow: 0 0 28px #ffae3388, 0 10px 28px #000c;
-    }
-    /* 方案 A: 统一中下方电影字幕通讯条（轨道站无线电 + 伴飞小机器人对话 + 操作指引单一通道） */
-    body[data-camp-plus="true"] #guide {
-      position: fixed !important;
-      left: 50% !important;
-      right: auto !important;
-      top: auto !important;
-      bottom: max(62px, calc(env(safe-area-inset-bottom) + 54px)) !important;
-      transform: translateX(-50%) !important;
-      width: min(560px, 88vw) !important;
-      max-width: min(560px, 88vw) !important;
-      margin: 0 !important;
-      padding: 9px 16px !important;
-      border: 1px solid #74ffd844 !important;
-      border-bottom: 2px solid #74ffd888 !important;
-      border-radius: 2px !important;
-      background: linear-gradient(90deg, #06101bd4, #0a1b2ce8 22%, #0a1b2ce8 78%, #06101bd4) !important;
-      box-shadow: 0 12px 32px #000b, 0 0 18px #74ffd81a !important;
-      backdrop-filter: blur(8px);
-      z-index: 61;
-      transition: opacity .22s ease, transform .22s ease !important;
-    }
-    body[data-camp-plus="true"][data-camp-radio="true"] #guide,
-    body[data-camp-plus="true"][data-camp-cine="true"] #guide {
-      opacity: 0 !important;
-      pointer-events: none !important;
-      transform: translate(-50%, 6px) !important;
-    }
-    body[data-camp-plus="true"] #guide #guide-heading {
-      font-size: 11px !important;
-      letter-spacing: .08em;
-    }
-    body[data-camp-plus="true"] #guide :is(#guide-copy, #mission-notice-copy, #objective) {
-      font-size: 12.5px !important;
-      line-height: 1.42 !important;
-      color: #e4f5f7 !important;
-    }
-    .camp-radio-card {
-      position: absolute;
-      bottom: max(62px, calc(env(safe-area-inset-bottom) + 54px));
-      left: 50%;
-      width: min(560px, 88vw);
-      padding: 10px 16px;
-      border: 1px solid #74ffd877;
-      border-bottom: 2px solid #ffd778cc;
-      border-radius: 2px;
-      background: linear-gradient(90deg, #071622dc, #0b2234ee 24%, #0b2234ee 76%, #071622dc);
-      box-shadow: 0 14px 36px #000c, 0 0 24px #74ffd82a;
-      backdrop-filter: blur(8px);
-      color: #e6f6f7;
-      opacity: 0;
-      transform: translate(-50%, 10px);
-      transition: opacity .22s ease, transform .24s ease;
-    }
-    /* Mobile Portrait (<=600px): move sonar/shield bar under top telemetry and lift radio/guide above thumb controls */
-    @media (max-width: 600px) {
-      .camp-sonar-bar {
-        top: max(86px, calc(env(safe-area-inset-top) + 76px));
-        bottom: auto;
-        left: 10px;
-        right: 106px;
-        transform: none;
-        flex-wrap: wrap;
-        gap: 5px;
-      }
-      .camp-sonar-btn, .camp-relic-pill, .camp-earth-pill {
-        font-size: 9.5px;
-        padding: 4px 7px;
-      }
-      .camp-shield-box { padding: 4px 7px; gap: 5px; }
-      .camp-shield-label, .camp-shield-val { font-size: 9.5px; }
-      .camp-shield-track { width: 48px; height: 6px; }
-      .camp-radio-card,
-      body[data-camp-plus="true"] #guide {
-        bottom: max(154px, calc(env(safe-area-inset-bottom) + 146px)) !important;
-        width: calc(100vw - 20px) !important;
-        max-width: calc(100vw - 20px) !important;
-        padding: 7px 11px !important;
-      }
-      .camp-crisis-banner {
-        top: max(150px, calc(env(safe-area-inset-top) + 140px));
-        max-width: calc(100vw - 20px);
-        white-space: normal;
-        font-size: 11px;
-        padding: 6px 12px;
-      }
-    }
-    /* Mobile Landscape (touch / short height): keep center sonar bar & radio cleanly between left joystick & right action buttons */
-    @media (min-width: 601px) and (max-height: 500px), (min-width: 601px) and (pointer: coarse) {
-      .camp-sonar-bar {
-        bottom: max(10px, calc(env(safe-area-inset-bottom) + 6px));
-        gap: 5px;
-        max-width: calc(100vw - 328px);
-      }
-      .camp-sonar-btn, .camp-relic-pill, .camp-earth-pill {
-        font-size: 9.5px;
-        padding: 5px 7px;
-      }
-      .camp-shield-box { padding: 4px 7px; gap: 5px; }
-      .camp-shield-label, .camp-shield-val { font-size: 9.5px; }
-      .camp-shield-track { width: 42px; height: 6px; }
-      .camp-radio-card,
-      body[data-camp-plus="true"] #guide {
-        bottom: max(60px, calc(env(safe-area-inset-bottom) + 56px)) !important;
-        width: min(440px, calc(100vw - 332px)) !important;
-        max-width: min(440px, calc(100vw - 332px)) !important;
-        padding: 6px 11px !important;
-      }
-    }
-    .camp-radio-card[data-show="true"] { opacity: 1; transform: translate(-50%, 0); }
-    body[data-camp-cine="true"] .camp-radio-card { opacity: 0 !important; }
-    .camp-radio-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      margin-bottom: 5px; font-size: 9.5px; font-weight: 700; letter-spacing: .12em; color: #74ffd8;
-    }
-    .camp-radio-wave { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
-    .camp-radio-wave i {
-      display: block; width: 2px; background: #74ffd8;
-      animation: campWave .55s ease-in-out infinite alternate;
-    }
-    .camp-radio-wave i:nth-child(2) { animation-delay: .12s; }
-    .camp-radio-wave i:nth-child(3) { animation-delay: .26s; }
-    .camp-radio-wave i:nth-child(4) { animation-delay: .38s; }
-    @keyframes campWave { from { height: 3px; } to { height: 12px; } }
-    .camp-radio-body { font: 500 12.2px/1.5 Inter, "PingFang SC", system-ui, sans-serif; color: #e2f5f7; }
-    .camp-cine-bars {
-      position: fixed;
-      inset: 0;
-      z-index: 66;
-      pointer-events: none;
-      opacity: 0;
-      transition: opacity .24s ease;
-    }
-    .camp-cine-bars[data-active="true"] { opacity: 1; }
-    .camp-cine-top, .camp-cine-bot {
-      position: absolute; left: 0; right: 0; height: 48px;
-      background: linear-gradient(90deg, #03060cf5, #0a1728f2, #03060cf5);
-    }
-    .camp-cine-top { top: 0; border-bottom: 1.5px solid #74ffd877; }
-    .camp-cine-bot { bottom: 0; border-top: 1.5px solid #ffd77877; }
-    .camp-cine-stamp {
-      position: absolute;
-      bottom: 62px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 8px 22px;
-      border: 1.5px solid #ffd778aa;
-      background: linear-gradient(125deg, #0b1a2df0, #161030f0);
-      box-shadow: 0 0 32px #74ffd844, 0 12px 30px #000c;
-      text-align: center;
-      white-space: nowrap;
-    }
-    .camp-cine-stamp strong {
-      display: block;
-      font-size: clamp(16px, 2.2vw, 24px);
-      font-weight: 900;
-      letter-spacing: .14em;
-      color: #ffe89e;
-      text-shadow: 0 0 16px #ffae33aa;
-    }
-    .camp-cine-stamp span {
-      display: block;
-      margin-top: 3px;
-      font-size: 11px;
-      letter-spacing: .12em;
-      color: #8bf7e8;
-    }
-    .camp-flare-vignette {
-      position: fixed;
-      inset: 0;
-      z-index: 58;
-      pointer-events: none;
-      background: radial-gradient(circle at 50% 45%, transparent 48%, #ff552266 100%);
-      opacity: 0;
-      transition: opacity .25s ease;
-    }
-  `;
-  document.head.append(style);
-}
-
 export function createCampaignPlus({
   scene,
   height,
@@ -407,8 +62,6 @@ export function createCampaignPlus({
   onJuice,
   onRocketFinished,
 }) {
-  injectCampaignPlusStyles();
-
   const group = new THREE.Group();
   group.name = "campaign-plus-world";
   scene.add(group);
@@ -786,17 +439,34 @@ export function createCampaignPlus({
       <div id="camp-radio-body" class="camp-radio-body"></div>
     </div>
     <div class="camp-sonar-bar">
-      <button type="button" id="camp-sonar-btn" class="camp-sonar-btn">${t("📡 [Q] 地质声呐脉冲", "📡 [Q] GEOLOGICAL SONAR")}</button>
-      <div id="camp-shield-box" class="camp-shield-box" data-state="ok">
-        <span id="camp-shield-label" class="camp-shield-label">${t("🛡️ 车载护盾", "🛡️ SHIELD")}</span>
-        <div class="camp-shield-track"><div id="camp-shield-fill" class="camp-shield-fill"></div></div>
-        <span id="camp-shield-val" class="camp-shield-val">100%</span>
-      </div>
+      <button type="button" id="camp-sonar-btn" class="camp-sonar-btn">${t("[Q] 地质声呐", "[Q] SONAR")}</button>
       <span id="camp-relic-pill" class="camp-relic-pill">${t("遗迹 0 / 3", "RELICS 0 / 3")}</span>
-      <button type="button" id="camp-earth-pill" class="camp-earth-pill" data-done="false">${t("🌍 彩蛋：拍摄地球", "🌍 EASTER EGG: EARTH")}</button>
+      <button type="button" id="camp-earth-pill" class="camp-earth-pill" data-done="false">${t("拍摄地球", "EARTH PHOTO")}</button>
+    </div>
+    <div class="visor-drive">
+      <dl class="visor-speed"></dl>
+      <div class="visor-power">
+        <div id="camp-shield-box" class="camp-shield-box" data-state="ok">
+          <span id="camp-shield-label" class="camp-shield-label">${t("车载护盾", "SHIELD")}</span>
+          <div class="camp-shield-track"><div id="camp-shield-fill" class="camp-shield-fill"></div></div>
+          <span id="camp-shield-val" class="camp-shield-val">100%</span>
+        </div>
+      </div>
+      <div class="visor-keys">
+        <span><b>WASD</b> ${t("驾驶", "Drive")}</span>
+        <span><b>SHIFT</b> ${t("推进", "Boost")}</span>
+        <span><b>SPACE</b> ${t("刹车", "Brake")}</span>
+        <span><b>E / R</b> ${t("交互", "Use")}</span>
+      </div>
     </div>
   `;
   document.body.append(hud);
+  // Move the two live readouts, never clone or poll them. Restore their original
+  // containers on exit so the other modes keep their own independent layout.
+  const speedMetric = document.querySelector("#speed").closest(".metric");
+  const battery = document.querySelector(".energy-readout");
+  const metrics = speedMetric.parentElement, telemetry = battery.parentElement;
+  const visorSpeed = hud.querySelector(".visor-speed"), visorPower = hud.querySelector(".visor-power");
 
   const cineBars = document.createElement("div");
   cineBars.className = "camp-cine-bars";
@@ -1003,7 +673,7 @@ export function createCampaignPlus({
     );
     startCloseUp({
       kind: "rocket",
-      title: t("🚀 MISSION COMPLETE // 轨道物资舱点火升空！", "🚀 MISSION COMPLETE // ORBITAL ASCENT LIFTOFF!"),
+      title: t("MISSION COMPLETE // 轨道物资舱点火升空！", "MISSION COMPLETE // ORBITAL ASCENT LIFTOFF!"),
       sub: t("月面采集站全面竣工 · 奖励 +350 机库通用矿币", "LUNAR FIELD STATION ONLINE · +350 HANGAR CREDITS"),
       target: new THREE.Vector3(rocketSite.x, rocketBaseY + 2.8, rocketSite.z),
       dur: 4.5,
@@ -1024,7 +694,16 @@ export function createCampaignPlus({
     active = enableCampaign;
     group.visible = enableCampaign;
     hud.hidden = !enableCampaign || qaMode;
-    document.body.dataset.campPlus = String(enableCampaign && !qaMode);
+    document.body.dataset.campPlus = String(!hud.hidden);
+    if (!hud.hidden) {
+      visorSpeed.append(speedMetric);
+      visorPower.prepend(battery);
+    } else if (speedMetric.parentElement === visorSpeed) {
+      metrics.append(speedMetric);
+      telemetry.append(battery);
+    }
+    sonarBtn.disabled = false;
+    sonarBtn.textContent = t("[Q] 地质声呐", "[Q] SONAR");
     sonarTimer = 0;
     sonarCooldown = 0;
     sonarRing.visible = false;
@@ -1034,7 +713,7 @@ export function createCampaignPlus({
     earthPlayElapsed = 0;
     if (earthPillEl) {
       earthPillEl.dataset.done = "false";
-      earthPillEl.textContent = t("🌍 彩蛋：拍摄地球", "🌍 EASTER EGG: EARTH");
+      earthPillEl.textContent = t("拍摄地球", "EARTH PHOTO");
     }
     radioTimer = 0;
     crisisEl.dataset.show = "false";
@@ -1088,7 +767,7 @@ export function createCampaignPlus({
       // Dramatic 2.4s Orbital Sky-Crane Drop-In Intro Cutscene!
       startCloseUp({
         kind: "drop",
-        title: t("🛰️ SELENE-07 // 月面采样车轨道空降着陆", "🛰️ SELENE-07 // ORBITAL DROP-IN TOUCHDOWN"),
+        title: t("SELENE-07 // 月面采样车轨道空降着陆", "SELENE-07 // ORBITAL DROP-IN TOUCHDOWN"),
         sub: t("静海盆地 64m 扩建勘探区 · 反推引擎减速着陆中", "TRANQUILITY BASIN · RETRO-THRUSTER DESCENT"),
         target: new THREE.Vector3(0, height(0, 0) + 2.4, 0),
         dur: 2.35,
@@ -1179,7 +858,7 @@ export function createCampaignPlus({
       );
       startCloseUp({
         kind: "facility",
-        title: t("📡 RELAY ONLINE // 月面激光信号网已接通", "📡 RELAY ONLINE // LASER TETHER ACTIVATED"),
+        title: t("RELAY ONLINE // 月面激光信号网已接通", "RELAY ONLINE // LASER TETHER ACTIVATED"),
         sub: t("中继天线 ⇄ 基地接收塔物理链路建立 · 电网 1/3", "ANTENNA-TO-RECEIVER LOCKED · GRID PHASE 1/3"),
         target: new THREE.Vector3(relaySite.x, ry + 1.5, relaySite.z),
         dur: 2.3,
@@ -1200,7 +879,7 @@ export function createCampaignPlus({
       );
       startCloseUp({
         kind: "facility",
-        title: t("🛡️ SANCTUARY DOME // 观测站全息护盾展开", "🛡️ SANCTUARY DOME // SOLAR SHIELD ONLINE"),
+        title: t("SANCTUARY DOME // 观测站全息护盾展开", "SANCTUARY DOME // SOLAR SHIELD ONLINE"),
         sub: t("太阳耀斑安全庇护所 & 护盾充能区启用 · 电网 2/3", "SAFE ZONE & SHIELD RECHARGE ACTIVE · GRID 2/3"),
         target: new THREE.Vector3(observatorySite.x, oy + 2.0, observatorySite.z),
         dur: 2.4,
@@ -1289,13 +968,13 @@ export function createCampaignPlus({
       shieldValEl.textContent = `${pct}%`;
       if (shieldRecharging) {
         shieldBoxEl.dataset.state = "recharging";
-        shieldLabelEl.textContent = t("⚡ 护盾充能中", "⚡ RECHARGING");
+        shieldLabelEl.textContent = t("护盾充能", "CHARGING");
       } else if (pct <= 35) {
         shieldBoxEl.dataset.state = "low";
-        shieldLabelEl.textContent = t("⚠ 护盾告急", "⚠ SHIELD LOW");
+        shieldLabelEl.textContent = t("护盾告急", "SHIELD LOW");
       } else {
         shieldBoxEl.dataset.state = "ok";
-        shieldLabelEl.textContent = t("🛡️ 车载护盾", "🛡️ SHIELD");
+        shieldLabelEl.textContent = t("车载护盾", "SHIELD");
       }
     }
 
@@ -1304,8 +983,8 @@ export function createCampaignPlus({
       sonarCooldown = Math.max(0, sonarCooldown - rawDt);
       sonarBtn.disabled = sonarCooldown > 0;
       sonarBtn.textContent = sonarCooldown > 0
-        ? t(`📡 声呐充能 (${sonarCooldown.toFixed(1)}s)`, `📡 SONAR (${sonarCooldown.toFixed(1)}s)`)
-        : t("📡 [Q] 地质声呐脉冲", "📡 [Q] GEOLOGICAL SONAR");
+        ? t(`声呐 (${sonarCooldown.toFixed(1)}s)`, `SONAR (${sonarCooldown.toFixed(1)}s)`)
+        : t("[Q] 地质声呐", "[Q] SONAR");
     }
     if (sonarTimer > 0) {
       sonarTimer = Math.max(0, sonarTimer - rawDt);
@@ -1345,7 +1024,7 @@ export function createCampaignPlus({
           showRadio(t(r.speaker, r.speakerEn), t(r.log, r.logEn), 6.5);
           startCloseUp({
             kind: "relic",
-            title: `📦 ${t(r.name, r.nameEn)}`,
+            title: `${t(r.name, r.nameEn)}`,
             sub: t(`遗迹破译成功 (${collectedCount}/3) · 赏金 +${r.reward} 机库矿币`, `RELIC DECODED (${collectedCount}/3) · +${r.reward} CR`),
             target: new THREE.Vector3(r.x, r.groundY + 0.65, r.z),
             dur: 1.9,
@@ -1364,12 +1043,12 @@ export function createCampaignPlus({
       if (earthPillEl) {
         if (earthArchived) {
           earthPillEl.dataset.done = "true";
-          earthPillEl.textContent = t("🌍 地球已留影 ✓", "🌍 EARTH ARCHIVED ✓");
+          earthPillEl.textContent = t("已留影 ✓", "SAVED ✓");
         } else {
           earthPillEl.dataset.done = "false";
           earthPillEl.textContent = distToEarthTelescope <= 4
-            ? t("🌍 停稳按 [E] 拍地球", "🌍 STOP & PRESS [E]")
-            : t(`🌍 拍摄地球 · ${distToEarthTelescope}m`, `🌍 EARTH PHOTO · ${distToEarthTelescope}m`);
+            ? t("[E] 拍地球", "[E] PHOTO")
+            : t(`地球 · ${distToEarthTelescope}m`, `EARTH · ${distToEarthTelescope}m`);
         }
       }
       if (!earthHintShown && !earthObserved && radioTimer <= 0 && !cine && (earthPlayElapsed >= 16 || state.collected >= 1)) {
@@ -1413,8 +1092,8 @@ export function createCampaignPlus({
           flareVignette.style.opacity = "0.10";
           crisisEl.dataset.tone = "safe";
           crisisEl.textContent = t(
-            `🛡️ 护盾庇护中 (${flareTimer.toFixed(1)}s) · 正在快速恢复车载护盾与推进！`,
-            `🛡️ SHELTERED (${flareTimer.toFixed(1)}s) · RECHARGING ROVER SHIELD & BOOST!`,
+            `护盾庇护中 (${flareTimer.toFixed(1)}s) · 正在快速恢复车载护盾与推进！`,
+            `SHELTERED (${flareTimer.toFixed(1)}s) · RECHARGING ROVER SHIELD & BOOST!`,
           );
           state.boostCharge = Math.min(1, state.boostCharge + dt * 0.4);
         } else {
@@ -1625,6 +1304,7 @@ export function createCampaignPlus({
     },
     setShieldForTest: val => { shieldEnergy = THREE.MathUtils.clamp(val, 0, 100); },
     get active() { return active; },
+    get compassRelics() { return relics.filter(r => r.revealed && !r.collected).map(({ x, z }) => ({ x, z, revealed: true })); },
     get isCameraActive() { return Boolean(cine); },
     get rocketLaunching() { return rocketLaunching; },
     get state() {
