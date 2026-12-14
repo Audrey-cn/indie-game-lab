@@ -99,7 +99,8 @@ export function generateRoomLayout(mapId, rng) {
     ];
     lockedFacilities = [{ id: "study_vault", label: "红木书柜密室", x: 1410, y: 460, radius: 80 }];
     startPos = { x: 960, y: 880 };
-    dockPos = { x: 1960, y: 1740 };
+    // The southeast corner is missing on floor 3. Keep the dock above it.
+    dockPos = { x: 1960, y: variant === 2 ? 1440 : 1740 };
   } else if (mapId === "rooftop") {
     // Luxury Rooftop Terrace: stone pavers, patio lounges, double crosswinds!
     obstacles = [

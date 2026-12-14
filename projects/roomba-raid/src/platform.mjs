@@ -2,22 +2,63 @@
 // Keeping all DOM / Storage / Ad / Share / Haptic calls isolated here
 // makes porting to WeChat Mini Games a single-file swap.
 
+import { BOOSTERS, MAPS, SKINS, ACCESSORIES, TALENT_STYLES } from "./config.mjs";
+
 const STORAGE_KEY = "roomba_raid_save_v1";
 
 export const isWeChat = typeof wx !== "undefined" && typeof wx.getSystemInfoSync === "function";
 
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+
+function normalizeSave(defaultState, raw) {
+  const result = structuredClone(defaultState);
+  if (!isRecord(raw)) return result;
+  // Shared ghost drops may carry a fractional value into the safe box.
+  for (const key of ["coins", "totalExtracted", "bestRunValue"]) {
+    if (Number.isFinite(raw[key]) && raw[key] >= 0 && raw[key] <= Number.MAX_SAFE_INTEGER) result[key] = raw[key];
+  }
+  for (const key of ["goldCores", "totalKills", "extractStreak", "runsPlayed"]) {
+    if (isCount(raw[key])) result[key] = raw[key];
+  }
+  if (isCount(raw.bestStars) && raw.bestStars <= 3) result.bestStars = raw.bestStars;
+  if ([1, 2, 3].includes(raw.safeBoxSlots)) result.safeBoxSlots = raw.safeBoxSlots;
+  if (typeof raw.playerName === "string" && raw.playerName.trim()) result.playerName = raw.playerName;
+  if (MAPS.some((m) => m.id === raw.selectedMap)) result.selectedMap = raw.selectedMap;
+  if (TALENT_STYLES.some((s) => s.id === raw.activeTalentStyle)) result.activeTalentStyle = raw.activeTalentStyle;
+
+  for (const [owned, equipped, choices] of [
+    ["skinsOwned", "equippedSkin", SKINS], ["accOwned", "equippedAcc", ACCESSORIES],
+  ]) {
+    if (Array.isArray(raw[owned])) {
+      const ids = new Set(choices.map((item) => item.id));
+      result[owned] = [...new Set([...result[owned], ...raw[owned].filter((id) => ids.has(id))])];
+    }
+    if (result[owned].includes(raw[equipped])) result[equipped] = raw[equipped];
+  }
+  if (isRecord(raw.museum)) {
+    result.museum = Object.fromEntries(Object.entries(raw.museum).filter(([, n]) => isCount(n)));
+  }
+  if (isRecord(raw.boosters)) {
+    for (const { id } of BOOSTERS) if (raw.boosters[id] === true) result.boosters[id] = true;
+  }
+  for (const style of TALENT_STYLES) {
+    for (const { nodes, tier } of style.tiers) {
+      for (const { id } of nodes) {
+        const level = raw.talentLevels?.[id];
+        if (!isCount(level) || level < 1 || level > 5) continue;
+        result.talentLevels[id] = level;
+        if (raw.talentActive?.[style.id]?.[tier] === id) result.talentActive[style.id][tier] = id;
+      }
+    }
+  }
+  return result;
+}
+
 export function loadSave(defaultState) {
   try {
     const raw = isWeChat ? wx.getStorageSync(STORAGE_KEY) : localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(defaultState);
-    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-    return {
-      ...structuredClone(defaultState),
-      ...parsed,
-      skinsOwned: Array.from(new Set([...(defaultState.skinsOwned || []), ...(parsed.skinsOwned || [])])),
-      museum: { ...(defaultState.museum || {}), ...(parsed.museum || {}) },
-      boosters: { ...(defaultState.boosters || {}), ...(parsed.boosters || {}) },
-    };
+    return normalizeSave(defaultState, typeof raw === "string" ? JSON.parse(raw) : raw);
   } catch {
     return structuredClone(defaultState);
   }
@@ -28,8 +69,9 @@ export function writeSave(state) {
     const data = JSON.stringify(state);
     if (isWeChat) wx.setStorageSync(STORAGE_KEY, data);
     else localStorage.setItem(STORAGE_KEY, data);
+    return true;
   } catch {
-    // Ignore storage quota errors in private browsing
+    return false;
   }
 }
 

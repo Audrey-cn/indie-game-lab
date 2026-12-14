@@ -33,7 +33,7 @@ import {
   parseUrlContext,
   showRewardedAd,
   vibrate,
-  writeSave,
+  writeSave as persistSave,
 } from "./platform.mjs";
 import {
   clampToRoom,
@@ -67,19 +67,10 @@ resize();
 // Set Full-Bleed Mobile Game Lobby Poster!
 document.getElementById("page-home").style.backgroundImage = `url(${POSTERS.lobby})`;
 
-let save = loadSave(DEFAULT_SAVE);
-if (!save.accOwned) save.accOwned = ["none", "ahoge"];
-if (!save.equippedAcc) save.equippedAcc = "ahoge";
-if (!save.activeTalentStyle) save.activeTalentStyle = "thunder";
-if (!save.talentLevels) save.talentLevels = {};
-if (!save.talentActive) {
-  save.talentActive = {
-    thunder: { 1: null, 2: null, 3: null },
-    greed: { 1: null, 2: null, 3: null },
-    clean: { 1: null, 2: null, 3: null },
-  };
+const save = loadSave(DEFAULT_SAVE);
+function writeSave(data) {
+  document.getElementById("save-warning").hidden = persistSave(data);
 }
-if (!save.selectedMap) save.selectedMap = "living";
 
 const urlCtx = parseUrlContext();
 let selectedMode = urlCtx.seed ? "daily" : "free";
@@ -90,6 +81,9 @@ let selectedSkinId = save.equippedSkin || "classic";
 let selectedAccId = save.equippedAcc || "ahoge";
 let selectedTalentId = "th_dmg";
 let state = null;
+// Runs only live in memory. Daily retries can have the same seed and timestamp.
+let nextRunId = 0;
+let settledRunId = 0;
 let lastTs = 0;
 
 // UI refs
@@ -612,6 +606,7 @@ function findSafePoint(layout, rng, pad = 120) {
 }
 
 function startRun() {
+  if (state?.awaitingRevive) finishRun(false, true);
   const mapDef = MAPS.find((m) => m.id === save.selectedMap) || MAPS[0];
   sfx.unlock();
   sfx.setUrgent(false);
@@ -635,6 +630,8 @@ function startRun() {
   const maxHp = Math.round((115 + tLv("th_armor") * 22) * skin.bonus.hp);
 
   state = {
+    runId: ++nextRunId,
+    awaitingRevive: false,
     phase: "playing",
     mode: isDaily ? "daily" : "free",
     mapDef,
@@ -1639,7 +1636,11 @@ function openUnboxingReveal({ artKey = "duck", sub = "✨ GOLDEN UNBOXING · 拆
   rewardPopup.hidden = false;
 }
 
-function finishRun(extracted) {
+function finishRun(extracted, declineRevive = false) {
+  if (!state || state.runId === settledRunId || (state.awaitingRevive && !declineRevive)) return;
+  const { runId } = state;
+  const preview = !extracted && !state.revivedOnce && !declineRevive;
+  state.awaitingRevive = preview;
   state.phase = "ended";
   sfx.setUrgent(false);
   sfx.setFever(false);
@@ -1653,32 +1654,28 @@ function finishRun(extracted) {
   const totalVal = getTotalRunValue();
   const { safeItems, safeVal } = getSafeBoxValueAndItems();
 
-  let earned = 0;
-  let keptItems = [];
-  if (extracted) {
-    sfx.playExtractSuccess();
-    save.extractStreak += 1;
-    const streakMult = save.extractStreak >= 3 ? 1.5 : save.extractStreak === 2 ? 1.25 : 1;
-    earned = Math.round(totalVal * streakMult);
-    keptItems = [...state.bagLoot];
-  } else {
-    sfx.playDefeat();
-    save.extractStreak = 0;
-    earned = safeVal;
-    keptItems = safeItems;
-  }
+  const streak = extracted ? save.extractStreak + 1 : 0;
+  const streakMult = streak >= 3 ? 1.5 : streak === 2 ? 1.25 : 1;
+  const earned = extracted ? Math.round(totalVal * streakMult) : safeVal;
+  if (extracted) sfx.playExtractSuccess();
+  else if (!declineRevive) sfx.playDefeat();
 
-  for (const item of keptItems) {
-    if (!item.isGhost && !item.isKey) save.museum[item.lootId] = (save.museum[item.lootId] || 0) + 1;
+  // No losses, streak resets, rewards or claimable chests until the decision is final.
+  if (!preview) {
+    settledRunId = runId;
+    save.extractStreak = streak;
+    for (const item of extracted ? state.bagLoot : safeItems) {
+      if (!item.isGhost && !item.isKey) save.museum[item.lootId] = (save.museum[item.lootId] || 0) + 1;
+    }
+    save.coins += earned;
+    save.goldCores += state.coresEarned;
+    save.totalExtracted += earned;
+    save.totalKills += state.kills;
+    save.runsPlayed += 1;
+    save.bestStars = Math.max(stars, save.bestStars);
+    if (extracted) save.bestRunValue = Math.max(earned, save.bestRunValue);
+    writeSave(save);
   }
-  save.coins += earned;
-  save.goldCores = (save.goldCores || 0) + state.coresEarned;
-  save.totalExtracted += earned;
-  save.totalKills = (save.totalKills || 0) + state.kills;
-  save.runsPlayed += 1;
-  if (stars > (save.bestStars || 0)) save.bestStars = stars;
-  if (extracted && earned > save.bestRunValue) save.bestRunValue = earned;
-  writeSave(save);
 
   // Multi-Poster Settlement Pool (3★ Perfect Clean / Clutch Low-HP Escape / Standard Victory / Defeat!)
   const posterUrl = extracted
@@ -1691,7 +1688,9 @@ function finishRun(extracted) {
     ? (stars === 3 ? "🏆 三星完美扫光！猫主子当场气晕！" : "😎 戴上墨镜安全跑路，主人明天找耳机找疯！")
     : (DEATH_QUIPS[state.lastHitSource] || DEATH_QUIPS.default);
 
-  document.getElementById("res-title").textContent = extracted ? "✅ 安全撤离！" : "💥 贪心翻车！";
+  document.getElementById("btn-res-lobby").textContent = preview ? "放弃复活并结算" : "返回大厅";
+  document.getElementById("btn-res-share-poster").hidden = preview;
+  document.getElementById("res-title").textContent = preview ? "结算预览 · 未入账" : extracted ? "✅ 安全撤离！" : "💥 贪心翻车！";
   document.getElementById("res-k1").textContent = extracted ? "实际落袋" : "痛失估值";
   document.getElementById("res-v1").textContent = `¥${(extracted ? earned : Math.max(0, totalVal - safeVal)).toLocaleString()}`;
   document.getElementById("res-v2").textContent = `${pct}% / ${state.kills}杀`;
@@ -1701,13 +1700,13 @@ function finishRun(extracted) {
   document.getElementById("res-stars").innerHTML = [1, 2, 3].map((i) => `<span class="${i <= stars ? "" : "off"}">★</span>`).join("");
   const chestsEl = document.getElementById("res-chests");
   chestsEl.innerHTML = "";
-  if (stars > 0) {
+  if (!preview && stars > 0) {
     for (let i = 1; i <= stars; i++) {
       const btn = document.createElement("button");
       btn.className = "reward-chest";
       btn.textContent = i === 3 ? "👑 3星珍稀箱" : i === 2 ? "💎 2星金核箱" : "🎁 1星道具箱";
       btn.onclick = () => {
-        if (btn.classList.contains("opened")) return;
+        if (state.runId !== runId || screenResult.hidden || btn.classList.contains("opened")) return;
         btn.classList.add("opened");
         btn.textContent = "✅ 已领取";
         sfx.playUnboxingFanfare();
@@ -1737,18 +1736,19 @@ function finishRun(extracted) {
     }
   }
 
-  // Concise Bottom Action Bar: Only [▶ 收益 ×2 / ▶ 复活] + [返回大厅]
+  // The preview offers revive/settle; only the final screen offers doubling or lobby.
   const adBtn = document.getElementById("btn-res-ad");
   const actRow = document.getElementById("res-actions-row");
-  if (!extracted && !state.revivedOnce) {
+  adBtn.onclick = null;
+  if (preview) {
     adBtn.hidden = false;
     adBtn.textContent = "▶ 紧急复活";
     actRow.classList.remove("single");
     adBtn.onclick = () => {
       showRewardedAd("紧急充电复活", () => {
+        if (state.runId !== runId || !state.awaitingRevive) return;
+        state.awaitingRevive = false;
         state.revivedOnce = true;
-        save.coins = Math.max(0, save.coins - earned);
-        writeSave(save);
         state.player.hp = state.player.maxHp;
         state.player.invuln = 3.2;
         state.player.charge = 100;
@@ -1766,6 +1766,7 @@ function finishRun(extracted) {
     actRow.classList.remove("single");
     adBtn.onclick = () => {
       showRewardedAd("收益 ×2", () => {
+        if (state.runId !== runId || screenResult.hidden || state.doubledOnce) return;
         state.doubledOnce = true;
         save.coins += earned;
         save.totalExtracted += earned;
@@ -2627,14 +2628,20 @@ document.getElementById("btn-share-close").onclick = () => {
   shareModal.hidden = true;
 };
 
-function startPointer(id, x, y) {
-  if (!state || state.phase !== "playing") return;
-  sfx.unlock();
+function canvasPoint(x, y) {
   const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  return { x: (x - rect.left) * vw / rect.width, y: (y - rect.top) * vh / rect.height };
+}
+function startPointer(id, x, y) {
+  if (!state || state.phase !== "playing" || state.joy.active) return;
+  const point = canvasPoint(x, y);
+  if (!point) return;
+  sfx.unlock();
   state.joy.active = true;
   state.joy.id = id;
-  state.joy.ox = x - rect.left;
-  state.joy.oy = y - rect.top;
+  state.joy.ox = point.x;
+  state.joy.oy = point.y;
   state.joy.cx = state.joy.ox;
   state.joy.cy = state.joy.oy;
   state.joy.dx = 0;
@@ -2642,9 +2649,10 @@ function startPointer(id, x, y) {
 }
 function movePointer(id, x, y) {
   if (!state || !state.joy.active || state.joy.id !== id) return;
-  const rect = canvas.getBoundingClientRect();
-  const dx = x - rect.left - state.joy.ox;
-  const dy = y - rect.top - state.joy.oy;
+  const point = canvasPoint(x, y);
+  if (!point) return;
+  const dx = point.x - state.joy.ox;
+  const dy = point.y - state.joy.oy;
   const dist = Math.hypot(dx, dy);
   const maxR = 46;
   const clamp = Math.min(dist, maxR);
@@ -2676,6 +2684,11 @@ document.getElementById("btn-quick-garage").onclick = () => {
   refreshLobby();
 };
 document.getElementById("btn-res-lobby").onclick = () => {
+  // Let the player collect the final chests before going back to the lobby.
+  if (state?.awaitingRevive) {
+    finishRun(false, true);
+    return;
+  }
   screenResult.hidden = true;
   hudEl.hidden = true;
   activeBar.hidden = true;

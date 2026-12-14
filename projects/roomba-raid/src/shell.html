@@ -134,6 +134,11 @@
     }
 
     /* Toasts, Briefing, Jackpot & Overdrive */
+    #save-warning {
+      position: absolute; top: 4px; left: 50%; transform: translateX(-50%);
+      z-index: 60; pointer-events: none; background: #681431; color: white;
+      padding: 4px 8px; border-radius: 8px; font-size: 12px; white-space: nowrap;
+    }
     #toast {
       position: absolute; top: 86px; left: 50%; transform: translateX(-50%);
       max-width: 90%; padding: 8px 14px; border-radius: 999px;
@@ -568,6 +573,7 @@
       color: #fff; font-size: 20px; font-weight: 900; cursor: pointer;
       box-shadow: 0 4px 0 #07476e; display: flex; align-items: center; justify-content: center;
     }
+    #screen-result button[hidden] { display: none; }
     .share-fab:active { transform: translateY(2px); }
     .res-bottom { display: flex; flex-direction: column; gap: 10px; text-align: center; }
     .res-actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -610,6 +616,7 @@
       <div class="bf-sub">主人刚睡熟，加油把全屋清扫到 100% 吧！</div>
     </div>
 
+    <div id="save-warning" role="alert" hidden>存档写入失败，刷新或关闭会丢失未保存进度</div>
     <div id="toast" hidden></div>
     <div id="jackpot-banner" hidden>
       <div class="jt-sub">✨ 发现大金 ✨</div>
