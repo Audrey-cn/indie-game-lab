@@ -1,3 +1,4 @@
+import { addLocalClasts, clearForClasts, sampleRenderedGround } from "./lunar-clasts.mjs";
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -586,7 +587,11 @@ function createBrecciaMaterial() {
       varying vec3 brecciaZone;
     `).replace("#include <begin_vertex>", /* glsl */ `
       #include <begin_vertex>
-      brecciaPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      vec4 clastPoint = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        clastPoint = instanceMatrix * clastPoint;
+      #endif
+      brecciaPosition = (modelMatrix * clastPoint).xyz;
       brecciaAxis = (vec4(transformedNormal, 0.0) * viewMatrix).xyz;
       brecciaZone = rockSurface;
     `);
@@ -609,18 +614,28 @@ function createBrecciaMaterial() {
     `).replace("#include <color_fragment>", /* glsl */ `
       #include <color_fragment>
       vec2 surfaceSample = brecciaDetail(brecciaPosition);
-      float pitting = surfaceSample.x;
+      // A second, close-range vesicle scale on exposed basalt, filtered by
+      // the same mip chain as the coarse inclusions; no extra texture object.
+      float finePits = 0.0;
+      if (length(vViewPosition) < 10.0) {
+        finePits = (brecciaDetail(brecciaPosition*3.86 + 4.81).x-0.5)
+          * (1.0-smoothstep(4.0,10.0,length(vViewPosition)));
+      }
+      float pitting = surfaceSample.x + 0.24*finePits;
       float freshFace = smoothstep(0.14, 0.84, brecciaZone.y);
       float recessOcclusion = smoothstep(0.16, 0.95, brecciaZone.z);
       float darkClast = (1.0 - smoothstep(0.24, 0.43, surfaceSample.y)) * freshFace;
       float paleClast = smoothstep(0.57, 0.78, surfaceSample.y) * freshFace;
       float dustFilm = brecciaZone.x * (0.36 + 0.22 * smoothstep(0.28, 0.61, surfaceSample.y))
         + 0.12 * smoothstep(0.48, 0.94, normalize(brecciaAxis).y) * surfaceSample.y;
-      dustFilm *= 1.0 - 0.68 * freshFace;
+      float dustCap = smoothstep(0.46, 0.94, normalize(brecciaAxis).y
+        + (surfaceSample.x-0.5)*0.55);
+      dustFilm = max(dustFilm, dustCap*(0.20+0.26*surfaceSample.y)) * (1.0-0.68*freshFace);
+      diffuseColor.rgb *= 1.0 + finePits*0.19;
       diffuseColor.rgb *= mix(0.77, 1.16, surfaceSample.y) * (1.0 - 0.31 * recessOcclusion);
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.76, 0.72, 0.66), darkClast);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.170, 0.169, 0.159), 0.51 * paleClast);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.123, 0.113, 0.100), dustFilm);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.123, 0.113, 0.100), vec3(0.236, 0.227, 0.208), dustCap), dustFilm);
     `).replace("#include <roughnessmap_fragment>", /* glsl */ `
       #include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor - freshFace * 0.06 - darkClast * 0.17, 0.99, dustFilm);
@@ -792,7 +807,7 @@ function createRockSupportIndex(height, playableLimit) {
   return { tallRockFixtures, lowRockSupports, sampleRockSupport, register };
 }
 
-function addBlockClusters(rockField, height, clusters, register) {
+function addBlockClusters(rockField, height, clusters, register, breccia, contacts) {
   const transform = new THREE.Object3D();
   const fragments = [];
   for (const cluster of clusters) {
@@ -805,6 +820,7 @@ function addBlockClusters(rockField, height, clusters, register) {
       transform.scale.set(width, rise, depth);
       transform.rotation.set(0, cluster.yaw + rotation, 0);
       transform.updateMatrix();
+      contacts.push([x, z, width*1.27, depth*1.27, cluster.yaw+rotation]);
       geometry.applyMatrix4(transform.matrix);
       register(geometry);
       fragments.push(geometry);
@@ -812,7 +828,7 @@ function addBlockClusters(rockField, height, clusters, register) {
   }
   const geometry = mergeGeometries(fragments);
   for (const fragment of fragments) fragment.dispose();
-  const blocks = new THREE.Mesh(geometry, createBrecciaMaterial());
+  const blocks = new THREE.Mesh(geometry, breccia);
   blocks.name = "fractured lunar breccia blocks";
   blocks.castShadow = blocks.receiveShadow = true;
   rockField.add(blocks);
@@ -871,48 +887,48 @@ function addBlockFootRubble(rockField, height, material, clusters, register) {
   rockField.add(bank);
 }
 
-function addEjecta(rockField, height, material, arenaRadius) {
+// Impact rays and the narrow scree aprons around the actual collision meshes
+// share one angular low-poly batch. Interleave all sources so dropping a tier
+// thins *every* apron instead of deleting the last cluster in draw order.
+function addEjecta(rockField, surfaceAt, material, arenaRadius) {
   const random = randomSequence(296741);
   const pose = new THREE.Object3D();
-  const dark = new THREE.Color(0x6c6155);
-  const light = new THREE.Color(0xbdb099);
+  const dark = new THREE.Color(0x565350), light = new THREE.Color(0xb0aaa2);
   const shade = new THREE.Color();
-  const visibleImpacts = impactBowls.filter(({ x, z }) => Math.hypot(x, z) <= arenaRadius);
-  const populations = visibleImpacts.map(({ radius, age }) => Math.round((51 + radius * 36) * (1 - 0.47 * age)));
-  const count = populations.reduce((total, population) => total + population, 0);
-  const ejecta = new THREE.InstancedMesh(
-    fracturedStoneGeometry(1, 8), material, count,
-  );
+  const sources = [
+    ...impactBowls.filter(b => Math.hypot(b.x, b.z) <= arenaRadius),
+    ...rockField.userData.tallRockFixtures,
+  ];
+  const passes = 54;
+  const ejecta = new THREE.InstancedMesh(fracturedStoneGeometry(0, 8), material, passes*sources.length);
   let index = 0;
-  for (const [indexInField, impact] of visibleImpacts.entries()) {
-    const stonesPerCrater = populations[indexInField];
-    for (let i = 0; i < stonesPerCrater; i++) {
-      const fan = i < stonesPerCrater * 0.59 ? 0 : i % 2 ? 1 : 2;
-      const theta = impact.azimuth + [0, -1.76, 2.36][fan]
-        + (random() - 0.5) * (fan === 0 ? 1.41 : 0.87);
-      const rad = impact.radius * (0.74 + random() ** 1.67 * (fan === 0 ? 1.22 : 0.94));
-      const radialFalloff = Math.max(0.2, 1.26 - (rad / impact.radius - 0.71));
-      const x = impact.x + Math.cos(theta) * rad;
-      const z = impact.z + Math.sin(theta) * rad;
-      const rim = 1 - Math.min(Math.abs(rad / impact.radius - 1) * 2, 1);
-      const chip = i < Math.round((1 - impact.age) * 8) ? rim * 0.067 : 0;
-      const size = 0.013 + random() ** 3.8 * (0.045 + 0.16 * rim) * radialFalloff + chip;
-      seatRockOnSlope(pose, height, x, z, size, 0.20 + impact.age * 0.12,
-        (random() - 0.5) * 0.55, theta + (random() - 0.5) * 1.30, (random() - 0.5) * 0.55);
-      pose.scale.set(size * (0.90 + random() * 0.74), size * (0.38 + random() * 0.30), size * (0.48 + random() * 0.78));
-      pose.updateMatrix();
-      ejecta.setMatrixAt(index, pose.matrix);
-      ejecta.setColorAt(index++, shade.copy(dark).lerp(light, 0.20 + random() * 0.79));
-    }
+  for (let i = 0; i < passes; i++) for (const source of sources) {
+    const crater = source.age !== undefined;
+    const axis = crater ? source.azimuth : -source.yaw;
+    const theta = axis + (crater ? [0, -1.76, 2.36][i%3] + (random()-0.5)*1.18
+      : Math.PI*(random() > 0.5 ? 1 : 0)+(random()+random()-1)*2.55);
+    const radius = crater ? source.radius*(0.86 + random()**1.8*0.75)
+      : source.radius*(0.72+0.39*random()) + 0.11 + random()**2.8*1.45;
+    const x = source.x+Math.cos(theta)*radius, z = source.z+Math.sin(theta)*radius;
+    const size = 0.043 + random()**2.15*(crater ? 0.112 : 0.166);
+    if (Math.hypot(x,z)+size*1.65 > arenaRadius || !clearForClasts(x,z,size*1.65)) continue;
+    seatRockOnSlope(pose,surfaceAt,x,z,size,0.11,0,theta+(random()-0.5)*1.81,0);
+    // Low, embedded chips only. Tall silhouettes belong to the fixture bank.
+    pose.scale.set(size*(1.06+random()*0.56), Math.min(0.072,size*(0.35+random()*0.21)), size*(0.60+random()*0.33));
+    pose.updateMatrix();
+    ejecta.setMatrixAt(index,pose.matrix);
+    ejecta.setColorAt(index++,shade.copy(dark).lerp(light,random()**1.52));
   }
-  ejecta.name = "impact crater ejecta fans";
-  ejecta.instanceMatrix.needsUpdate = true;
-  ejecta.instanceColor.needsUpdate = true;
+  ejecta.name = "crater rim and breccia talus";
+  ejecta.count = index;
   ejecta.receiveShadow = true;
   rockField.add(ejecta);
+  return ejecta;
 }
 
-export function addEmbeddedRocks(scene, height, { arenaRadius = 15.4, playableLimit = arenaRadius / Math.SQRT2 } = {}) {
+export function addEmbeddedRocks(scene, height, { arenaRadius = 15.4, playableLimit = arenaRadius / Math.SQRT2, terrain } = {}) {
+  const surfaceAt = sampleRenderedGround(terrain,height);
+  const breccia = createBrecciaMaterial();
   const random = randomSequence(47329);
   const outerRandom = randomSequence(68714);
   const fringeRandom = randomSequence(7373352);
@@ -939,7 +955,11 @@ export function addEmbeddedRocks(scene, height, { arenaRadius = 15.4, playableLi
     const fringeCount = Math.round(fringeAreaRatio * (boulders ? 11 : 50));
     const scatterCount = count + outerCount + fringeCount;
     const localDeposits = deposits.filter(({ variant }) => variant === batch);
-    const rocks = new THREE.InstancedMesh(fracturedStoneGeometry(1, batch + 1), material, scatterCount + localDeposits.length);
+    const borderCount = boulders && arenaRadius > playableLimit+4.6 ? 18 : 0;
+    const rocks = new THREE.InstancedMesh(fracturedStoneGeometry(1, batch + 1), boulders ? breccia : material,
+      scatterCount + localDeposits.length + borderCount);
+    rocks.name = boulders ? "basalt spalls " + batch : "weathered fragments " + batch;
+    let draw = 0;
     for (let i = 0; i < count; i++) {
       const theta = random() * Math.PI * 2;
       const radius = boulders
@@ -953,8 +973,12 @@ export function addEmbeddedRocks(scene, height, { arenaRadius = 15.4, playableLi
       pose.scale.set(size * (1.05 + random() * 0.62), size * (0.30 + random() * 0.46), size * (0.5 + random() * 0.49));
       pose.updateMatrix();
       if (size >= 0.087) register(rocks.geometry, pose.matrix);
-      rocks.setMatrixAt(i, pose.matrix);
-      rocks.setColorAt(i, stain.copy(darkBasalt).lerp(weathered, 0.24 + random() * 0.71));
+      // Consume pigment RNG even when excluding cosmetic grit; later fixtures depend on it.
+      const pigment = 0.24 + random() * 0.71;
+      if (size < 0.087 && !clearForClasts(x,z,size*1.7)) continue;
+      if (size < 0.087) pose.matrix.elements[13] += surfaceAt(x,z)-height(x,z);
+      rocks.setMatrixAt(draw, pose.matrix);
+      rocks.setColorAt(draw++, stain.copy(darkBasalt).lerp(weathered, pigment));
     }
     for (let i = count; i < scatterCount; i++) {
       const fringe = i >= count + outerCount;
@@ -973,30 +997,55 @@ export function addEmbeddedRocks(scene, height, { arenaRadius = 15.4, playableLi
       pose.scale.set(size * (1.07 + next() * 0.61), size * (0.31 + next() * 0.43), size * (0.5 + next() * 0.49));
       pose.updateMatrix();
       if (size >= 0.087) register(rocks.geometry, pose.matrix);
-      rocks.setMatrixAt(i, pose.matrix);
-      rocks.setColorAt(i, stain.copy(darkBasalt).lerp(weathered, 0.23 + next() * 0.72));
+      // Consume pigment RNG even when excluding cosmetic grit; later fixtures depend on it.
+      const pigment = 0.23 + next() * 0.72;
+      if (size < 0.087 && !clearForClasts(x,z,size*1.7)) continue;
+      if (size < 0.087) pose.matrix.elements[13] += surfaceAt(x,z)-height(x,z);
+      rocks.setMatrixAt(draw, pose.matrix);
+      rocks.setColorAt(draw++, stain.copy(darkBasalt).lerp(weathered, pigment));
     }
-    for (const [index, part] of localDeposits.entries()) {
+    for (const part of localDeposits) {
       const { x, z, scale, stretch, vertical, yaw, tilt, tint } = part;
       pose.position.set(x, height(x, z) - 0.13 * scale, z);
       pose.rotation.set(tilt, yaw, -0.75 * tilt);
       pose.scale.set(scale * stretch, scale * vertical, scale * 0.68);
       pose.updateMatrix();
-      rocks.setMatrixAt(scatterCount + index, pose.matrix);
-      rocks.setColorAt(scatterCount + index, stain.copy(darkBasalt).lerp(weathered, tint));
+      if (!clearForClasts(x,z,scale*stretch)) continue;
+      pose.matrix.elements[13] += surfaceAt(x,z)-height(x,z);
+      rocks.setMatrixAt(draw, pose.matrix);
+      rocks.setColorAt(draw++, stain.copy(darkBasalt).lerp(weathered, tint));
     }
+    // Fresh ridgeline silhouettes sit strictly beyond the square driving limit.
+    // Their independent RNG must not change the later collision registrations.
+    const apron = randomSequence(4705+batch);
+    for (let n = 0; n < borderCount; n++) {
+      const rim = (playableLimit+2.75+apron()*0.6)*(n%2 ? 1 : -1);
+      const short = (apron()-0.5)*15;
+      const x = n%4 < 2 ? rim : short, z = n%4 < 2 ? short : rim;
+      const scale = 0.46+apron()**1.3*0.90;
+      if (Math.hypot(x,z)+1.45*scale >= arenaRadius) continue;
+      pose.position.set(x,surfaceAt(x,z)-0.08*scale,z);
+      pose.rotation.set((apron()-0.5)*0.55,apron()*Math.PI*2,(apron()-0.5)*0.61);
+      pose.scale.set(scale*1.18,scale*(0.58+apron()*0.64),scale*0.76);
+      pose.updateMatrix();
+      rocks.setMatrixAt(draw,pose.matrix);
+      rocks.setColorAt(draw++,stain.copy(darkBasalt).lerp(weathered,apron()*0.69));
+    }
+    rocks.count = draw;
     rocks.instanceMatrix.needsUpdate = true;
     rocks.instanceColor.needsUpdate = true;
     rocks.castShadow = boulders;
     rocks.receiveShadow = true;
     rockField.add(rocks);
   }
+  const contacts = [];
   const clusters = blockClusters.filter(({ x, z }) => Math.hypot(x, z) < arenaRadius);
   if (clusters.length) {
-    addBlockClusters(rockField, height, clusters, register);
+    addBlockClusters(rockField, height, clusters, register, breccia, contacts);
     addBlockFootRubble(rockField, height, material, clusters, register);
   }
-  addEjecta(rockField, height, material, arenaRadius);
+  const talus = addEjecta(rockField, surfaceAt, material, arenaRadius);
+  rockField.userData.clasts = addLocalClasts(rockField, surfaceAt, talus, fracturedStoneGeometry(0, 98137), material, arenaRadius, contacts);
   scene.add(rockField);
   return rockField;
 }

@@ -18,6 +18,7 @@ const optics = /* glsl */ `
   varying vec3 lunarSurfaceWorld;
   uniform float lunarCryo;
   uniform float lunarOpticsTier;
+  uniform vec3 lunarSunDirection;
   float lunarOpticalHash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 19.19);
@@ -53,7 +54,7 @@ const optics = /* glsl */ `
   }
 `;
 
-export function installRegolithOptics(material, { distant = false } = {}) {
+export function installRegolithOptics(material, { distant = false, sunDirection = new THREE.Vector3(-0.75, 0.087, 0.65).normalize() } = {}) {
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey();
   const cryo = { value: 0 }, tier = { value: 2 };
@@ -61,6 +62,7 @@ export function installRegolithOptics(material, { distant = false } = {}) {
     oldCompile.call(this, shader, renderer);
     shader.uniforms.lunarCryo = cryo;
     shader.uniforms.lunarOpticsTier = tier;
+    shader.uniforms.lunarSunDirection = { value: sunDirection };
     shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 lunarSurfaceWorld;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nlunarSurfaceWorld = (modelMatrix * vec4(transformed,1.0)).xyz;");
     shader.fragmentShader = shader.fragmentShader
@@ -74,11 +76,34 @@ export function installRegolithOptics(material, { distant = false } = {}) {
         float lunarFrost = 0.0, lunarSeam = 0.0, lunarFrostRelief = 0.0;
         float lunarFocus = 1.0 - smoothstep(12.0, 28.0, length(vViewPosition));
         ${distant ? /* glsl */ `
-          // Disjoint slumped layers feel like exposed strata, not stripes on a sphere.
-          float shelf = sin(lunarSurfaceWorld.y * 2.25 + lunarP.x * 0.19
-            + 2.8*lunarOpticalNoise(lunarP * 0.07) + sin(lunarP.y * 0.11));
-          diffuseColor.rgb *= 0.91 + 0.16*smoothstep(-0.23,0.43,shelf)
-            + 0.11*lunarOpticalNoise(lunarP*0.60);
+          // Sediment direction bends around the massifs. Derivative filtering
+          // keeps the compressed relief from crawling at the horizon.
+          float basin = lunarOpticalNoise(lunarP * 0.055);
+          vec2 travel = vec2(0.53,0.848);
+          float axis = dot(lunarP,travel) + (basin-0.5)*2.8;
+          float lunarDunePhase = axis * 3.8 + 1.15*sin(dot(lunarP,vec2(-0.20,0.125)));
+          float duneAA = 1.0-smoothstep(0.62,2.30,fwidth(lunarDunePhase));
+          float dune = sin(lunarDunePhase)*duneAA;
+          if (lunarOpticsTier > 0.5) {
+            float micro = lunarDunePhase*2.37+lunarOpticalNoise(lunarP*0.19)*1.51;
+            dune += 0.34*sin(micro)*(1.0-smoothstep(0.68,2.0,fwidth(micro)));
+          }
+          float struck = lunarSurfaceWorld.y*2.05 + basin*2.7 + dot(lunarP,vec2(0.12,-0.107));
+          float shelf = sin(struck);
+          float terraceEdge = smoothstep(0.21,0.74,shelf) * (1.0-smoothstep(0.28,1.50,fwidth(struck)));
+          vec3 smoothNormal = normalize(vNormal);
+          vec3 worldUp = normalize(mat3(viewMatrix)*vec3(0,1,0));
+          float wall = 1.0-smoothstep(0.65,0.965,max(0.0,dot(smoothNormal,worldUp)));
+          float dustApron = (1.0-wall)*smoothstep(0.18,0.86,basin);
+          float cliffChip = lunarOpticalNoise(lunarP * 0.69);
+          diffuseColor.rgb *= 0.94 + wall*(0.10*terraceEdge + 0.21*(cliffChip-0.5))
+            + dustApron*(0.117*dune + 0.048*(basin-0.5));
+          lunarFrostRelief = wall*(0.063*terraceEdge + 0.041*(cliffChip-0.5)) + dustApron*(0.061*dune);
+          if (lunarOpticsTier > 1.5) {
+            float cuts = lunarSurfaceWorld.y*5.72 + (cliffChip-0.5)*2.9 + lunarP.y*0.31;
+            float grating = sin(cuts)*(1.0-smoothstep(0.72,2.10,fwidth(cuts)));
+            lunarFrostRelief += 0.013*wall*grating;
+          }
         ` : /* glsl */ `
           float smear = lunarOpticalNoise(lunarP * 0.83);
           float islands = lunarOpticalNoise(lunarP*0.24 + smear*0.59);
@@ -124,6 +149,15 @@ export function installRegolithOptics(material, { distant = false } = {}) {
         #include <emissivemap_fragment>
         float iceFresnel = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 4.8);
         totalEmissiveRadiance += vec3(0.013,0.022,0.034)*iceFresnel*lunarFrost*(1.0-0.36*lunarSeam);
+        ${distant ? /* glsl */ `
+          vec3 lowSun = normalize(mat3(viewMatrix)*lunarSunDirection);
+          float litPlane = max(0.0,dot(normal,lowSun));
+          float edgeResponse = smoothstep(0.016,0.22,litPlane)*(1.0-smoothstep(0.34,0.81,litPlane));
+          float horizonSide = 1.0-smoothstep(0.15,0.75, max(0.0,dot(normal,normalize(vViewPosition))));
+          float lunarGrazingRim = horizonSide*edgeResponse*distantSunlight;
+          totalEmissiveRadiance += diffuseColor.rgb*(vec3(0.15,0.145,0.13)*lunarGrazingRim
+            + vec3(0.016,0.027,0.052)*(1.0-distantSunlight)*(0.43+0.57*wall));
+        ` : ""}
       `);
   };
   material.customProgramCacheKey = () => oldKey + (distant ? ":lunar-strata" : ":lunar-rime");
