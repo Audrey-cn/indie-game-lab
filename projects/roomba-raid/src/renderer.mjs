@@ -8,7 +8,7 @@ import { LOOT_ITEMS, SKINS } from "./config.mjs";
 import { ROOM } from "./room-layout.mjs";
 import { SPRITES } from "./sprites.mjs";
 import {
-  drawLivingFloor, drawLivingSolid, drawLivingSeam, drawCoffeeUnderlay, drawCoffeeCover, drawDockPlate,
+  drawLivingFloor, drawLivingSpills, drawLivingSolid, drawLivingGlow, drawLivingSeam, drawCoffeeUnderlay, drawCoffeeCover, drawDockPlate,
 } from "./living-room.mjs";
 
 const LOOT_MAP = Object.fromEntries(LOOT_ITEMS.map((l) => [l.id, l]));
@@ -117,7 +117,10 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
   const { player, cam, time } = state;
   let view = bookViews.get(state);
   if (!view) {
-    view = { motion: createBookMotion(), seconds:0, pose:null };
+    view = {
+      motion: createBookMotion(), seconds: 0, pose: null,
+      tiles: new Map(), furniture: new WeakMap(),
+    };
     bookViews.set(state,view);
   }
   if (state.phase === "playing") view.seconds += frameDt;
@@ -136,7 +139,9 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
   const living = state.layout.mapId === "living";
   const table = living && state.layout.hiddenZones.find(z => z.kind === "coffee_table");
   const tableSpot = table && state.nativeSpots.find(s => s.x === table.x + table.w / 2 && s.y === table.y + table.h / 2);
-  drawApartmentFloor(ctx, state.layout, roomTime);
+  drawFloorTiles(ctx, state.layout, view.tiles, cam, vw, vh);
+  if (living) drawLivingSpills(ctx, state.layout, roomTime);
+  drawPartition(ctx, state.layout);
 
   // 2. Interactive Dust Layer
   if (state.dustLayer) {
@@ -152,7 +157,7 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
   }
 
   // 4. Pure Visual Solid Cover Furniture (NO text!)
-  drawSolidFurniture(ctx, state.layout, roomTime);
+  drawSolidFurniture(ctx, state.layout, roomTime, view.furniture, onPage);
   if (table) drawCoffeeUnderlay(ctx, table);
 
   // 4b. Boss Key Target Facility Glow (when carrying a Boss Key!)
@@ -179,7 +184,7 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
 
   // 8. Destructible Living Room Props
   for (const prop of state.props) {
-    drawProp(ctx, prop);
+    if (onPage(prop.x, prop.y, 54)) drawProp(ctx, prop);
   }
 
   // 9. Pet Poop Hazards
@@ -317,6 +322,9 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
 
   // 14. Enemies
   for (const e of state.enemies) {
+    // The landing point of a charge can be visible long before its caster.
+    // Draw every telegraph, projectile and hazard; only skip the sprite pass.
+    if (e.type === "mop" && e.aiState === "windup") drawMopWarning(ctx, e);
     if (!onPage(e.x,e.y,Math.max(112,(e.r || 30)*3))) continue;
     drawEnemy(ctx, e, time);
   }
@@ -578,12 +586,60 @@ function getFloorPattern(ctx, style) {
   return FLOOR_PATTERNS[style];
 }
 
-function drawApartmentFloor(ctx, layout, time) {
+// 16 reusable world-space floor tiles (<= 1.66 MP, independent of DPR).
+// Snap shared edges to the same physical pixel and bake a one-pixel gutter
+// so fractional camera motion cannot reveal the previous frame at a seam.
+const TILE = 320, FLOOR_LIMIT = 16;
+function drawFloorTiles(ctx, layout, slots, cam, vw, vh) {
+  const fromX = Math.max(0, Math.floor((cam.x - vw / 2 - 5) / TILE));
+  const fromY = Math.max(0, Math.floor((cam.y - vh / 2 - 5) / TILE));
+  const toX = Math.ceil(Math.min(layout.width, cam.x + vw / 2 + 5) / TILE);
+  const toY = Math.ceil(Math.min(layout.height, cam.y + vh / 2 + 5) / TILE);
+  if ((toX - fromX) * (toY - fromY) > FLOOR_LIMIT) {
+    // A very tall display would evict its own working set every frame.
+    drawApartmentFloor(ctx, layout);
+    return;
+  }
+  const { a, d, e, f } = ctx.getTransform();
+  const snapX = x => (Math.round(x * a + e) - e) / a;
+  const snapY = y => (Math.round(y * d + f) - f) / d;
+  for (let row = fromY; row < toY; row++) {
+    for (let col = fromX; col < toX; col++) {
+      const x = col * TILE, y = row * TILE;
+      const key = y * layout.width + x;
+      let tile = slots.get(key);
+      if (tile) {
+        slots.delete(key);
+      } else {
+        if (slots.size === FLOOR_LIMIT) {
+          const oldest = slots.keys().next().value;
+          tile = slots.get(oldest);
+          slots.delete(oldest);
+        } else {
+          tile = document.createElement("canvas");
+          tile.width = tile.height = TILE + 2;
+        }
+        const g = tile.getContext("2d");
+        g.clearRect(0, 0, tile.width, tile.height);
+        g.save();
+        g.translate(1 - x, 1 - y);
+        drawApartmentFloor(g, layout);
+        g.restore();
+      }
+      slots.set(key, tile);
+      const w = Math.min(TILE, layout.width - x), h = Math.min(TILE, layout.height - y);
+      const left = snapX(x), top = snapY(y);
+      ctx.drawImage(tile, 1, 1, w, h, left, top, snapX(x + w) - left, snapY(y + h) - top);
+    }
+  }
+}
+
+function drawApartmentFloor(ctx, layout) {
   const mapId = layout.mapId || "living";
   const style = mapId === "kitchen" ? "tile" : mapId === "cat_palace" ? "velvet" : mapId === "study" ? "parquet" : mapId === "rooftop" ? "stone" : "wood";
 
   if (mapId === "living") {
-    drawLivingFloor(ctx, layout, time);
+    drawLivingFloor(ctx, layout, null);
   } else {
     ctx.fillStyle = getFloorPattern(ctx, style);
     ctx.fillRect(0, 0, layout.width, layout.height);
@@ -624,6 +680,10 @@ function drawApartmentFloor(ctx, layout, time) {
     ctx.restore();
   }
 
+}
+
+// Mask light spill on the partition, not the other way around.
+function drawPartition(ctx, layout) {
   // Random Cutout Wall Partition with 2.5D architectural thickness
   const c = layout.cutout;
   ctx.fillStyle = "#0a0c19";
@@ -740,204 +800,232 @@ function drawMilkTeaPuddle(ctx, pd) {
 }
 
 // 2.5D EXTRUDED SEMI-REALISTIC SOLID FURNITURE (Front Vertical Depth + AO Shadows + Lighting!)
-function drawSolidFurniture(ctx, layout, time) {
+// One tightly cropped plate per solid object (not a second world-sized
+// canvas). The mutable dust, under-table cues and individual lights stay live.
+function drawSolidFurniture(ctx, layout, time, cache, onPage) {
+  const living = layout.mapId === "living";
   for (const ob of layout.obstacles) {
-    if (layout.mapId === "living" && drawLivingSolid(ctx, ob, time)) continue;
-    ctx.save();
-    const depth = ob.kind === "wall" ? 14 : 18;
+    if (!onPage(ob.x + ob.w / 2, ob.y + ob.h / 2, Math.max(ob.w, ob.h) / 2 + 128)) continue;
+    if (!living && ob.kind === "tv") drawTVSpill(ctx, ob, time);
+    const pad = living && (ob.kind === "sofa" || ob.kind === "tv") ? 72 : 36;
+    const left = ob.x - pad, top = ob.y - pad;
+    const w = ob.w + 2 * pad, h = ob.h + 2 * pad;
+    let plate = cache.get(ob);
+    if (!plate) {
+      const scale = living && ob.kind === "sofa" ? 2 : 1.5;
+      plate = document.createElement("canvas");
+      plate.width = Math.ceil(w * scale);
+      plate.height = Math.ceil(h * scale);
+      const g = plate.getContext("2d");
+      g.scale(plate.width / w, plate.height / h);
+      g.translate(-left, -top);
+      if (!living || !drawLivingSolid(g, ob, null)) drawSolidPlate(g, ob);
+      cache.set(ob, plate);
+    }
+    ctx.drawImage(plate, left, top, w, h);
+    if (living) drawLivingGlow(ctx, ob, time);
+  }
+}
 
-    // Multi-layer soft ambient occlusion floor shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
-    roundRect(ctx, ob.x - 4, ob.y + 8, ob.w + 18, ob.h + depth + 6, 16);
+function drawTVSpill(ctx, ob, time) {
+  ctx.save();
+  // Soft Animated Cyan Light Spill onto Living Room Floor in front of TV!
+  const glow = 0.22 + 0.08 * Math.sin(time * 4.5);
+  const lg = ctx.createLinearGradient(ob.x + ob.w / 2, ob.y, ob.x + ob.w / 2, ob.y - 120);
+  lg.addColorStop(0, `rgba(56, 243, 255, ${glow})`);
+  lg.addColorStop(1, "rgba(56, 243, 255, 0)");
+  ctx.fillStyle = lg;
+  ctx.beginPath();
+  ctx.moveTo(ob.x + 90, ob.y);
+  ctx.lineTo(ob.x + ob.w - 90, ob.y);
+  ctx.lineTo(ob.x + ob.w - 20, ob.y - 120);
+  ctx.lineTo(ob.x + 20, ob.y - 120);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSolidPlate(ctx, ob) {
+  ctx.save();
+  const depth = ob.kind === "wall" ? 14 : 18;
+
+  // Multi-layer soft ambient occlusion floor shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.34)";
+  roundRect(ctx, ob.x - 4, ob.y + 8, ob.w + 18, ob.h + depth + 6, 16);
+  ctx.fill();
+  ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+  roundRect(ctx, ob.x + 4, ob.y + 10, ob.w + 4, ob.h + depth, 14);
+  ctx.fill();
+
+  ctx.strokeStyle = "#121022";
+  ctx.lineWidth = 3.2;
+
+  if (ob.kind === "sofa") {
+    // 2.5D Front Skirt Base
+    ctx.fillStyle = "#31204d";
+    roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 4, 18);
     ctx.fill();
-    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
-    roundRect(ctx, ob.x + 4, ob.y + 10, ob.w + 4, ob.h + depth, 14);
+    ctx.stroke();
+    // Plush Shaded Sofa Top Body
+    const sg = ctx.createLinearGradient(ob.x, ob.y, ob.x, ob.y + ob.h);
+    sg.addColorStop(0, "#6d4fa1");
+    sg.addColorStop(1, "#4a3273");
+    ctx.fillStyle = sg;
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 10, 18);
     ctx.fill();
-
-    ctx.strokeStyle = "#121022";
-    ctx.lineWidth = 3.2;
-
-    if (ob.kind === "sofa") {
-      // 2.5D Front Skirt Base
-      ctx.fillStyle = "#31204d";
-      roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 4, 18);
+    ctx.stroke();
+    // Padded Backrest + Piping Seam
+    ctx.fillStyle = "#3d2761";
+    roundRect(ctx, ob.x + 10, ob.y + 6, ob.w - 20, 34, 12);
+    ctx.fill();
+    ctx.stroke();
+    // 3 Tufted Cushions with Specular Top Highlight
+    const cw = (ob.w - 64) / 3;
+    for (let i = 0; i < 3; i++) {
+      const cx = ob.x + 28 + i * (cw + 4);
+      const cg = ctx.createLinearGradient(cx, ob.y + 42, cx, ob.y + ob.h - 14);
+      cg.addColorStop(0, "#8564bd");
+      cg.addColorStop(1, "#5c408c");
+      ctx.fillStyle = cg;
+      roundRect(ctx, cx, ob.y + 42, cw, ob.h - 58, 10);
       ctx.fill();
       ctx.stroke();
-      // Plush Shaded Sofa Top Body
-      const sg = ctx.createLinearGradient(ob.x, ob.y, ob.x, ob.y + ob.h);
-      sg.addColorStop(0, "#6d4fa1");
-      sg.addColorStop(1, "#4a3273");
-      ctx.fillStyle = sg;
-      roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 10, 18);
-      ctx.fill();
-      ctx.stroke();
-      // Padded Backrest + Piping Seam
-      ctx.fillStyle = "#3d2761";
-      roundRect(ctx, ob.x + 10, ob.y + 6, ob.w - 20, 34, 12);
-      ctx.fill();
-      ctx.stroke();
-      // 3 Tufted Cushions with Specular Top Highlight
-      const cw = (ob.w - 64) / 3;
-      for (let i = 0; i < 3; i++) {
-        const cx = ob.x + 28 + i * (cw + 4);
-        const cg = ctx.createLinearGradient(cx, ob.y + 42, cx, ob.y + ob.h - 14);
-        cg.addColorStop(0, "#8564bd");
-        cg.addColorStop(1, "#5c408c");
-        ctx.fillStyle = cg;
-        roundRect(ctx, cx, ob.y + 42, cw, ob.h - 58, 10);
-        ctx.fill();
-        ctx.stroke();
-        // Cushion button tuft
-        ctx.fillStyle = "rgba(20,12,40,0.45)";
-        ctx.beginPath();
-        ctx.arc(cx + cw / 2, ob.y + 42 + (ob.h - 58) / 2, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      // Shaded Throw Pillows
-      for (const [px, col] of [[ob.x + 34, "#ff7c9c"], [ob.x + ob.w - 86, "#ffcf48"]]) {
-        ctx.fillStyle = col;
-        roundRect(ctx, px, ob.y + 28, 50, 38, 12);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "rgba(255,255,255,0.28)";
-        roundRect(ctx, px + 6, ob.y + 32, 38, 10, 5);
-        ctx.fill();
-      }
-    } else if (ob.kind === "tv") {
-      // Soft Animated Cyan Light Spill onto Living Room Floor in front of TV!
-      const glow = 0.22 + 0.08 * Math.sin(time * 4.5);
-      const lg = ctx.createLinearGradient(ob.x + ob.w / 2, ob.y, ob.x + ob.w / 2, ob.y - 120);
-      lg.addColorStop(0, `rgba(56, 243, 255, ${glow})`);
-      lg.addColorStop(1, "rgba(56, 243, 255, 0)");
-      ctx.fillStyle = lg;
+      // Cushion button tuft
+      ctx.fillStyle = "rgba(20,12,40,0.45)";
       ctx.beginPath();
-      ctx.moveTo(ob.x + 90, ob.y);
-      ctx.lineTo(ob.x + ob.w - 90, ob.y);
-      ctx.lineTo(ob.x + ob.w - 20, ob.y - 120);
-      ctx.lineTo(ob.x + 20, ob.y - 120);
-      ctx.closePath();
+      ctx.arc(cx + cw / 2, ob.y + 42 + (ob.h - 58) / 2, 3.5, 0, Math.PI * 2);
       ctx.fill();
-
-      // 2.5D Walnut Cabinet Front Drawers
-      ctx.fillStyle = "#33211a";
-      roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 2, 10);
+    }
+    // Shaded Throw Pillows
+    for (const [px, col] of [[ob.x + 34, "#ff7c9c"], [ob.x + ob.w - 86, "#ffcf48"]]) {
+      ctx.fillStyle = col;
+      roundRect(ctx, px, ob.y + 28, 50, 38, 12);
       ctx.fill();
       ctx.stroke();
-      // Walnut Top Slab
-      const tg = ctx.createLinearGradient(ob.x, ob.y, ob.x, ob.y + ob.h);
-      tg.addColorStop(0, "#6e4b3a");
-      tg.addColorStop(1, "#4a3126");
-      ctx.fillStyle = tg;
-      roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 12, 10);
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      roundRect(ctx, px + 6, ob.y + 32, 38, 10, 5);
+      ctx.fill();
+    }
+  } else if (ob.kind === "tv") {
+    // 2.5D Walnut Cabinet Front Drawers
+    ctx.fillStyle = "#33211a";
+    roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 2, 10);
+    ctx.fill();
+    ctx.stroke();
+    // Walnut Top Slab
+    const tg = ctx.createLinearGradient(ob.x, ob.y, ob.x, ob.y + ob.h);
+    tg.addColorStop(0, "#6e4b3a");
+    tg.addColorStop(1, "#4a3126");
+    ctx.fillStyle = tg;
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 12, 10);
+    ctx.fill();
+    ctx.stroke();
+    // Hi-Fi Stereo Speakers with metallic woofer rings
+    for (const sx of [ob.x + 22, ob.x + ob.w - 74]) {
+      ctx.fillStyle = "#1e2233";
+      roundRect(ctx, sx, ob.y + 14, 52, 60, 8);
       ctx.fill();
       ctx.stroke();
-      // Hi-Fi Stereo Speakers with metallic woofer rings
-      for (const sx of [ob.x + 22, ob.x + ob.w - 74]) {
-        ctx.fillStyle = "#1e2233";
-        roundRect(ctx, sx, ob.y + 14, 52, 60, 8);
-        ctx.fill();
-        ctx.stroke();
-        ctx.strokeStyle = "#64748b";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(sx + 26, ob.y + 44, 14, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = "#121022";
-        ctx.lineWidth = 3.2;
-      }
-      // Glossy 2.5D Upright Flatscreen TV Panel
-      ctx.fillStyle = "#0f1424";
-      roundRect(ctx, ob.x + 96, ob.y + 16, ob.w - 192, 42, 7);
-      ctx.fill();
-      ctx.stroke();
-      const sg = ctx.createLinearGradient(ob.x + 104, ob.y + 22, ob.x + ob.w - 104, ob.y + 52);
-      sg.addColorStop(0, "#38f3ff");
-      sg.addColorStop(0.5, "#818cf8");
-      sg.addColorStop(1, "#f472b6");
-      ctx.fillStyle = sg;
-      ctx.fillRect(ob.x + 106, ob.y + 24, ob.w - 212, 24);
-    } else if (ob.kind === "island") {
-      // 2.5D Dark Wood Base + Veined White Marble Top + Stainless Sink!
-      ctx.fillStyle = "#2c3445";
-      roundRect(ctx, ob.x, ob.y + 16, ob.w, ob.h - 4, 12);
-      ctx.fill();
-      ctx.stroke();
-      const mg = ctx.createLinearGradient(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
-      mg.addColorStop(0, "#eef4fa");
-      mg.addColorStop(1, "#cbd5e1");
-      ctx.fillStyle = mg;
-      roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 14, 12);
-      ctx.fill();
-      ctx.stroke();
-      // Stainless Steel Sink Basin
-      ctx.fillStyle = "#64748b";
-      roundRect(ctx, ob.x + 28, ob.y + 20, 96, 68, 10);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#94a3b8";
-      roundRect(ctx, ob.x + 36, ob.y + 28, 80, 52, 6);
-      ctx.fill();
-      // Wooden Cutting Board & Fruit Bowl
-      ctx.fillStyle = "#b87c46";
-      roundRect(ctx, ob.x + 146, ob.y + 22, 92, 66, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#ff5c7c";
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(ob.x + ob.w - 58, ob.y + 54, 26, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(sx + 26, ob.y + 44, 14, 0, Math.PI * 2);
       ctx.stroke();
-    } else if (ob.kind === "bookshelf") {
-      ctx.fillStyle = "#36221a";
-      roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 4, 8);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#694534";
-      roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 12, 8);
-      ctx.fill();
-      ctx.stroke();
-      const colors = ["#e11d48", "#0284c7", "#d97706", "#16a34a", "#7c3aed"];
-      for (let i = 0; i < 8; i++) {
-        ctx.fillStyle = colors[i % colors.length];
-        roundRect(ctx, ob.x + 14, ob.y + 14 + i * 28, ob.w - 28, 20, 4);
-        ctx.fill();
-        ctx.stroke();
-      }
-    } else if (ob.kind === "fridge") {
-      ctx.fillStyle = "#64748b";
-      roundRect(ctx, ob.x, ob.y + 16, ob.w, ob.h - 4, 14);
-      ctx.fill();
-      ctx.stroke();
-      const fg = ctx.createLinearGradient(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
-      fg.addColorStop(0, "#e2e8f0");
-      fg.addColorStop(1, "#94a3b8");
-      ctx.fillStyle = fg;
-      roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 14, 14);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#38f3ff";
-      ctx.fillRect(ob.x + 22, ob.y + 24, 18, 12);
-    } else if (ob.kind === "wall") {
-      ctx.fillStyle = "#1c2240";
-      roundRect(ctx, ob.x, ob.y + 10, ob.w, ob.h, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#3a4578";
-      roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 6, 5);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = "#362520";
-      roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 4, 10);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "#5c4036";
-      roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 12, 10);
+      ctx.strokeStyle = "#121022";
+      ctx.lineWidth = 3.2;
+    }
+    // Glossy 2.5D Upright Flatscreen TV Panel
+    ctx.fillStyle = "#0f1424";
+    roundRect(ctx, ob.x + 96, ob.y + 16, ob.w - 192, 42, 7);
+    ctx.fill();
+    ctx.stroke();
+    const sg = ctx.createLinearGradient(ob.x + 104, ob.y + 22, ob.x + ob.w - 104, ob.y + 52);
+    sg.addColorStop(0, "#38f3ff");
+    sg.addColorStop(0.5, "#818cf8");
+    sg.addColorStop(1, "#f472b6");
+    ctx.fillStyle = sg;
+    ctx.fillRect(ob.x + 106, ob.y + 24, ob.w - 212, 24);
+  } else if (ob.kind === "island") {
+    // 2.5D Dark Wood Base + Veined White Marble Top + Stainless Sink!
+    ctx.fillStyle = "#2c3445";
+    roundRect(ctx, ob.x, ob.y + 16, ob.w, ob.h - 4, 12);
+    ctx.fill();
+    ctx.stroke();
+    const mg = ctx.createLinearGradient(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
+    mg.addColorStop(0, "#eef4fa");
+    mg.addColorStop(1, "#cbd5e1");
+    ctx.fillStyle = mg;
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 14, 12);
+    ctx.fill();
+    ctx.stroke();
+    // Stainless Steel Sink Basin
+    ctx.fillStyle = "#64748b";
+    roundRect(ctx, ob.x + 28, ob.y + 20, 96, 68, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#94a3b8";
+    roundRect(ctx, ob.x + 36, ob.y + 28, 80, 52, 6);
+    ctx.fill();
+    // Wooden Cutting Board & Fruit Bowl
+    ctx.fillStyle = "#b87c46";
+    roundRect(ctx, ob.x + 146, ob.y + 22, 92, 66, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ff5c7c";
+    ctx.beginPath();
+    ctx.arc(ob.x + ob.w - 58, ob.y + 54, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (ob.kind === "bookshelf") {
+    ctx.fillStyle = "#36221a";
+    roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 4, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#694534";
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 12, 8);
+    ctx.fill();
+    ctx.stroke();
+    const colors = ["#e11d48", "#0284c7", "#d97706", "#16a34a", "#7c3aed"];
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = colors[i % colors.length];
+      roundRect(ctx, ob.x + 14, ob.y + 14 + i * 28, ob.w - 28, 20, 4);
       ctx.fill();
       ctx.stroke();
     }
-    ctx.restore();
+  } else if (ob.kind === "fridge") {
+    ctx.fillStyle = "#64748b";
+    roundRect(ctx, ob.x, ob.y + 16, ob.w, ob.h - 4, 14);
+    ctx.fill();
+    ctx.stroke();
+    const fg = ctx.createLinearGradient(ob.x, ob.y, ob.x + ob.w, ob.y + ob.h);
+    fg.addColorStop(0, "#e2e8f0");
+    fg.addColorStop(1, "#94a3b8");
+    ctx.fillStyle = fg;
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 14, 14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#38f3ff";
+    ctx.fillRect(ob.x + 22, ob.y + 24, 18, 12);
+  } else if (ob.kind === "wall") {
+    ctx.fillStyle = "#1c2240";
+    roundRect(ctx, ob.x, ob.y + 10, ob.w, ob.h, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#3a4578";
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 6, 5);
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = "#362520";
+    roundRect(ctx, ob.x, ob.y + 14, ob.w, ob.h - 4, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#5c4036";
+    roundRect(ctx, ob.x, ob.y, ob.w, ob.h - 12, 10);
+    ctx.fill();
+    ctx.stroke();
   }
+  ctx.restore();
 }
 
 // PURE VISUAL OVERHEAD DUCKABLE FURNITURE — ZERO TEXT! Fades smoothly when Roomba enters!
@@ -1335,20 +1423,19 @@ function drawLootDrop(ctx, drop, time) {
   ctx.restore();
 }
 
-function drawEnemy(ctx, e, time) {
-  if (e.type === "mop" && e.aiState === "windup") {
-    ctx.save();
-    ctx.strokeStyle = "rgba(255, 56, 108, 0.85)";
-    ctx.setLineDash([12, 8]);
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.moveTo(e.x, e.y);
-    ctx.lineTo(e.x + Math.cos(e.chargeAng) * 440, e.y + Math.sin(e.chargeAng) * 440);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
+function drawMopWarning(ctx, e) {
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 56, 108, 0.85)";
+  ctx.setLineDash([12, 8]);
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(e.x, e.y);
+  ctx.lineTo(e.x + Math.cos(e.chargeAng) * 440, e.y + Math.sin(e.chargeAng) * 440);
+  ctx.stroke();
+  ctx.restore();
+}
 
+function drawEnemy(ctx, e, time) {
   const wobble = e.stun > 0 ? 0 : Math.sin(time * 12 + e.seed) * 0.09;
   const sq = e.squash || 0;
   const spKey = e.type === "pooper" ? "poop" : e.type === "slime" ? "dust" : e.type;

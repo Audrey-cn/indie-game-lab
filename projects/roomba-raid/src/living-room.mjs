@@ -195,6 +195,14 @@ export function drawLivingFloor(g, layout, time) {
   g.fillStyle = woodPattern;
   g.fillRect(0, 0, width, height);
   g.drawImage(rugAndLight(), 390, 0);
+  g.restore();
+  if (time != null) drawLivingSpills(g, layout, time);
+}
+
+// The ambient plate above can be tiled. Keep the two breathing overlays live.
+export function drawLivingSpills(g, layout, time) {
+  g.save();
+  g.beginPath(); g.rect(0, 0, layout.width, layout.height); g.clip();
   const sofa = layout.obstacles.find(ob => ob.kind === "sofa");
   const lampX = sofa ? sofa.x + 102 : 641;
   // Seed 7 has no sofa; only a warm spill from outside the frame.
@@ -313,13 +321,17 @@ export function drawLivingSolid(g, ob, time) {
   box(g, 7, 8, w - 10, h, 17, "#06041b97");
   if (ob.kind === "sofa") {
     g.drawImage(settee(), -6, -30, w + 14, h + 48);
-    pool(g, 102, 24, 110, 92, "#ffad44", .21 + .07 * Math.sin(time * 1.5));
   } else {
     g.drawImage(consoleTV(), -7, -10, w + 14, h + 20);
-    pool(g, w / 2, 15, 203, 61, "#36edff", .24 + .07 * Math.sin(time * 2.1));
   }
   g.restore();
+  if (time != null) drawLivingGlow(g, ob, time);
   return true;
+}
+
+export function drawLivingGlow(g, ob, time) {
+  if (ob.kind === "sofa") pool(g, ob.x + 102, ob.y + 24, 110, 92, "#ffad44", .21 + .07 * Math.sin(time * 1.5));
+  if (ob.kind === "tv") pool(g, ob.x + ob.w / 2, ob.y + 15, 203, 61, "#36edff", .24 + .07 * Math.sin(time * 2.1));
 }
 
 // Bark-coloured bevel, inlaid endgrain, little worn nicks, a night-sky

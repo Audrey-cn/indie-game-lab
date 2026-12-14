@@ -9,14 +9,14 @@ const src = new URL("../src/", import.meta.url);
 const { outputFiles } = await build({
   stdin: {
     contents: (await readFile(new URL("main.mjs", src), "utf8")) +
-      "\nglobalThis.game = { get run() { return state; }, save, finishRun, update, updateWeapons, spawnEnemy, damageEnemy, triggerClone, triggerGiant, triggerHordeSwarm, checkCleanlinessMilestones };",
+      "\nglobalThis.game = { get run() { return state; }, save, sfx, spawnParticles, renderGame, finishRun, update, updateWeapons, spawnEnemy, damageEnemy, triggerClone, triggerGiant, triggerHordeSwarm, checkCleanlinessMilestones };",
     resolveDir: fileURLToPath(src),
   },
   loader: { ".webp": "empty" },
   bundle: true, write: false, format: "iife",
 });
 
-export function enterGame(initial = {}, failWrite = false, seed = 1) {
+export function enterGame(initial = {}, failWrite = false, seed = 1, host = {}) {
   const elements = new Map();
   const handlers = {};
   const noop = () => {};
@@ -29,12 +29,12 @@ export function enterGame(initial = {}, failWrite = false, seed = 1) {
     return {
       children: [], dataset: {}, style: {}, hidden: true, classList: {
         add: (v) => classes.add(v), remove: (v) => classes.delete(v),
-        contains: (v) => classes.has(v), toggle: noop,
+        contains: (v) => classes.has(v), toggle: (k, enabled) => enabled ? classes.add(k) : classes.delete(k),
       },
       set innerHTML(value) { this.children = []; this.markup = value; },
       appendChild(child) { this.children.push(child); },
       getBoundingClientRect: () => ({ left: 5, top: 10, width: 240, height: 240 }),
-      getContext: () => context,
+      getContext: () => host.canvas?.() || context,
       addEventListener: (name, fn) => { handlers[name] = fn; },
     };
   }
@@ -46,9 +46,10 @@ export function enterGame(initial = {}, failWrite = false, seed = 1) {
   const sandbox = {
     structuredClone, URLSearchParams, Image: class {},
     Math: Object.assign(Object.create(Math), {random:()=>.88}),
-    setTimeout: noop, clearTimeout: noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop,
-    window: { location: { search: "?seed=" + seed }, addEventListener: element().addEventListener },
-    document: { getElementById: get, createElement: element, querySelector: get, querySelectorAll: () => [] },
+    Path2D: class {}, performance: {now: () => 1000},
+    setTimeout: host.setTimeout || noop, clearTimeout: host.clearTimeout || noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop,
+    window: { AudioContext: host.AudioContext, location: { search: "?seed=" + seed }, addEventListener: element().addEventListener },
+    document: { addEventListener: element().addEventListener, getElementById: get, createElement: element, querySelector: get, querySelectorAll: () => [] },
     localStorage: {
       getItem: () => disk, setItem(key, value) {
         if (failWrite) throw new Error("quota");
@@ -59,5 +60,5 @@ export function enterGame(initial = {}, failWrite = false, seed = 1) {
   runInNewContext(outputFiles[0].text, sandbox);
   get("btn-play").onclick();
   const { game } = sandbox;
-  return { game, get, handlers, roll: n => { sandbox.Math.random = () => n; }, saved: () => JSON.parse(disk) };
+  return { game, get, handlers, document: sandbox.document, roll: n => { sandbox.Math.random = () => n; }, saved: () => JSON.parse(disk) };
 }

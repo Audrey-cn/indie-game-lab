@@ -629,10 +629,6 @@ function findSafePoint(layout, rng, pad = 120) {
 function startRun() {
   if (state?.awaitingRevive) finishRun(false, true);
   const mapDef = MAPS.find((m) => m.id === save.selectedMap) || MAPS[0];
-  sfx.unlock();
-  sfx.setUrgent(false);
-  sfx.setFever(false);
-  sfx.startBgm(mapDef.bgm || "living");
 
   const isDaily = selectedMode === "daily";
   const seedStr = isDaily ? (urlCtx.seed || getTodaySeedString()) : String(Date.now());
@@ -756,6 +752,7 @@ function startRun() {
     catPaws: [],
     vfx: [],
     particles: [],
+    freeParticles: [],
     texts: [],
     dock: { active: false, duration: 3 / (1 + tLv("gr_dock") * .1), x: layout.dockPos.x, y: layout.dockPos.y, radius: 72, progress: 0, tickAcc: 0 },
     spawnAcc: 0.4,
@@ -764,6 +761,7 @@ function startRun() {
     joy: { active: false, id: null, ox: 0, oy: 0, cx: 0, cy: 0, dx: 0, dy: 0 },
   };
 
+  playRoom(false);
   cleanDustAt(state.dustLayer, state.player.x, state.player.y, 54);
   state.cleanTracker.markClean(state.player.x, state.player.y, 56);
 
@@ -850,17 +848,21 @@ function spawnParticles(x, y, color, count = 10, speed = 160, star = false) {
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
     const sp = speed * (0.35 + Math.random() * 0.9);
-    state.particles.push({
-      x,
-      y,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp,
-      size: 3.5 + Math.random() * 5,
-      color,
-      star: star || i % 3 === 0,
-      life: 0.35 + Math.random() * 0.28,
-      maxLife: 0.63,
-    });
+    const size = 3.5 + Math.random() * 5;
+    const life = .35 + Math.random() * .28;
+    // Keep consuming the same RNG sequence even when the visual pool is full.
+    if (state.particles.length >= 512) continue;
+    const pt = state.freeParticles.pop() || {};
+    pt.x = x;
+    pt.y = y;
+    pt.vx = Math.cos(a) * sp;
+    pt.vy = Math.sin(a) * sp;
+    pt.size = size;
+    pt.color = color;
+    pt.star = star || i % 3 === 0;
+    pt.life = life;
+    pt.maxLife = .63;
+    state.particles.push(pt);
   }
 }
 
@@ -880,7 +882,7 @@ function grantLootReward(x, y, minVal, sourceLabel = "✨ 拆箱出大金 ✨", 
   const drop = { x, y, lootId: item.id, name: item.name, short: item.short, value: val, rarity: item.rarity, isGhost: false };
   state.bagLoot.push(drop);
   state.shake = 0.7;
-  sfx.playUnboxingFanfare();
+  sfx.playCratePop();
   vibrate(32);
   spawnRing(x, y, 16, 155, "#ffd54a", 8, 0.38);
   spawnParticles(x, y, "#ffd54a", 28, 230, true);
@@ -937,12 +939,34 @@ function triggerGiant() {
     activate();
   } else if (!p.giantAdUsed) {
     state.phase = "paused";
+    sfx.stopBgm();
     showRewardedAd("补充 1 次巨无霸变身", () => {
       p.giantAdUsed = true;
       state.phase = "playing";
+      playRoom();
       activate();
     });
   }
+}
+
+function inDock() {
+  const { player, dock } = state;
+  return dock.active && Math.hypot(player.x - dock.x, player.y - dock.y) <= dock.radius;
+}
+
+function scoreLayer(docking) {
+  if (docking) return "dock";
+  const pursuit = state.catPaws.some(p => p.phase !== "slam") ||
+    state.enemies.some(e => e.type === "mop" && !(e.stun > 0) && !(e.stagger > 0));
+  const danger = state.wavePhase === "combat" && (state.wave >= 3 || state.hordeTimer <= 5 || state.highRisk);
+  return pursuit || danger ? "chase" : "stealth";
+}
+
+function playRoom(resume = true) {
+  sfx.setBreather(state.wavePhase === "breather");
+  sfx.setFever(state.fever > 0);
+  sfx.setLayer(scoreLayer(inDock()));
+  sfx.startBgm(state.mapDef.bgm, resume);
 }
 
 function openPause() {
@@ -973,7 +997,7 @@ function closePause() {
   if (!state || state.phase !== "paused") return;
   screenPause.hidden = true;
   state.phase = "playing";
-  sfx.startBgm("living");
+  playRoom();
 }
 
 function triggerOverdrive() {
@@ -1695,7 +1719,6 @@ function checkCleanlinessMilestones() {
     state.milestones.m35 = true;
     state.dock.active = true;
     state.dock.progress = 0;
-    sfx.setUrgent(true);
     sfx.playExtractTick(0.8);
     showToast("★ 探索清扫 35%！充电桩已解锁 + 结算获 1 星宝箱！", "green");
   }
@@ -1740,10 +1763,10 @@ function finishRun(extracted, declineRevive = false) {
   screenResult.classList.toggle("receipt-preview", preview);
 
   state.phase = "ended";
-  sfx.setUrgent(false);
   sfx.setFever(false);
   sfx.setBreather(false);
   sfx.stopBgm();
+  sfx.unlock(); // fresh effects bus for this result only
   activeBar.hidden = true;
   hudEl.hidden = true;
 
@@ -1853,7 +1876,7 @@ function finishRun(extracted, declineRevive = false) {
         screenResult.hidden = true;
         hudEl.hidden = false;
         activeBar.hidden = false;
-        sfx.startBgm("living");
+        playRoom();
         showToast("⚡ 满血复活！快钻桌底或冲充电桩！", "green");
       });
     };
@@ -1937,6 +1960,7 @@ function update(rawDt) {
   }
 
   const p = state.player;
+  let intake = 0;
   p.hurtFlash = Math.max(0, p.hurtFlash - dt);
   p.invuln = Math.max(0, p.invuln - dt);
   p.poopSlow = Math.max(0, p.poopSlow - dt);
@@ -2086,6 +2110,7 @@ function update(rawDt) {
       cleanDustAt(state.dustLayer, p.x, p.y, cleanR);
       const newly = state.cleanTracker.markClean(p.x, p.y, cleanR + 8);
       if (newly > 0) {
+        intake += newly;
         p.charge = Math.min(100, p.charge + newly * 0.75 * state.chargeMult * state.sweepMult);
         checkCleanlinessMilestones();
       }
@@ -2305,9 +2330,13 @@ function update(rawDt) {
     }
   }
 
-  // Charging Dock
+  // Contact is spatial: progress decays after leaving, so it cannot signal exit.
+  const docking = inDock();
   if (state.dock.active) {
-    if (Math.hypot(p.x - state.dock.x, p.y - state.dock.y) <= state.dock.radius) {
+    if (docking && !state.dock.touching) sfx.playDockEnter();
+    if (!docking && state.dock.touching) sfx.playDockLeave();
+    state.dock.touching = docking;
+    if (docking) {
       state.dock.progress += dt / state.dock.duration;
       state.dock.tickAcc += dt;
       if (state.dock.tickAcc >= 0.45) {
@@ -2365,6 +2394,7 @@ function update(rawDt) {
       if (paw.timer <= 0) {
         paw.phase = "lock";
         paw.timer = paw.lockDur;
+        sfx.playCatLock();
       }
     } else if (paw.phase === "lock" && paw.timer <= 0) {
       paw.phase = "slam";
@@ -2565,6 +2595,7 @@ function update(rawDt) {
     const dy = p.y - g.y;
     const d = Math.hypot(dx, dy);
     if (g.forcePull || d < p.magnet * (state.fever > 0 ? 1.5 : 1)) {
+      intake += dt * 2;
       g.x += (dx / (d || 1)) * 560 * dt;
       g.y += (dy / (d || 1)) * 560 * dt;
     }
@@ -2587,6 +2618,7 @@ function update(rawDt) {
           openLevelUp();
         }
       }
+      intake++;
       state.gems.splice(i, 1);
       if (state.phase === "levelup") break; // Keep the next XP pickup for after the choice.
     }
@@ -2632,7 +2664,11 @@ function update(rawDt) {
     pt.x += pt.vx * dt;
     pt.y += pt.vy * dt;
     pt.life -= dt;
-    if (pt.life <= 0) state.particles.splice(i, 1);
+    if (pt.life <= 0) {
+      state.freeParticles.push(pt);
+      const last = state.particles.pop();
+      if (last !== pt) state.particles[i] = last;
+    }
   }
   for (let i = state.texts.length - 1; i >= 0; i--) {
     const tx = state.texts[i];
@@ -2654,7 +2690,8 @@ function update(rawDt) {
   }
   const payout = departureQuote(getTotalRunValue(), save.extractStreak, state.streakLevel);
   setHudText(hud.haul,`${state.dock.active ? "现在撤离实拿" : "开桩可得"} ¥${payout.toLocaleString()}`);
-  const docking = state.dock.active && Math.hypot(p.x - state.dock.x, p.y - state.dock.y) <= state.dock.radius;
+  sfx.setLayer(scoreLayer(docking));
+  sfx.updateMotor(Math.hypot(p.vx, p.vy) / p.speed, intake);
   setHudText(hud.dock,docking ? `接触中 ${Math.round(state.dock.progress*100)}%` : state.dock.active ? "归桩可撤" : "清扫 35% 开启");
   setHudClass(hud.dock,"is-open",state.dock.active);
   setHudClass(hud.dock,"is-docking",docking);
@@ -2805,6 +2842,7 @@ document.getElementById("btn-res-lobby").onclick = () => {
     finishRun(false, true);
     return;
   }
+  sfx.stopBgm();
   screenResult.hidden = true;
   hudEl.hidden = true;
   activeBar.hidden = true;
@@ -2834,12 +2872,18 @@ document.getElementById("btn-mute").onclick = (e) => {
   e.target.textContent = sfx.muted ? "🔇" : "🔊";
 };
 
+// A hidden page cannot restart a paused, ended or manually muted transport.
+document.addEventListener("visibilitychange", () => sfx.setHidden(document.hidden));
+window.addEventListener("pagehide", () => sfx.setHidden(true));
+window.addEventListener("pageshow", () => sfx.setHidden(document.hidden));
+
 const bookMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 function loop(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0.016);
   lastTs = ts;
-  if (state && state.phase !== "ended") {
+  if (!document.hidden && state && state.phase !== "ended") {
     update(dt);
+    if (state.phase !== "playing") sfx.updateMotor(0, 0);
     renderGame(ctx, state, vw, vh, { reducedMotion: !!bookMotion?.matches, frameDt: dt });
   }
   requestAnimationFrame(loop);

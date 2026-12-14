@@ -1,105 +1,130 @@
-// Roomba Raid v0.9.0 — Studio-Mixed WebAudio Engine:
-// Convolver Room Reverb + Master DynamicsCompressor + Warm FM Rhodes Lo-Fi Funk BGM
-// + Dynamic 5s Breather Low-Pass Filter + Layered Foley Combat SFX + External MP3/OGG Drop-in Slot!
+// Midnight heist: one transport, three beat-synchronous arrangements. All sound
+// comes from Web Audio nodes, including the brushes, motor and room impulse.
+const PICKUP = [587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51, 1567.98];
 
 class SoundEngine {
   constructor() {
     this.ctx = null;
-    this.master = null;
-    this.bgmBus = null;
-    this.bgmFilter = null;
-    this.reverb = null;
-    this.reverbSend = null;
     this.muted = false;
+    this.hidden = false;
     this.bgmTimer = null;
     this.bgmRunning = false;
-    this.bgmUrgent = false;
+    this.wantsMusic = false;
+    this.generation = 0;
+    this.voices = new Set();
     this.bgmFever = false;
     this.bgmBreather = false;
     this.roomTheme = "living";
+    this.layer = this.pendingLayer = "stealth";
     this.step = 0;
-    this.xpCombo = 0;
-    this.lastXpTime = 0;
-    this.lastHitTime = 0;
-    this.noiseBuffer = null;
-    this.externalAudio = null; // Optional drop-in MP3/OGG BGM slot
+    this.lastHitTime = this.lastXpTime = -Infinity;
+    this.pendingXp = 0;
   }
 
   unlock() {
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      this.ctx = new AudioCtx();
-
-      // Master Dynamics Compressor -> Warm, punchy commercial mobile game loudness without harsh clipping!
-      const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -16;
-      comp.knee.value = 18;
-      comp.ratio.value = 4.5;
-      comp.attack.value = 0.006;
-      comp.release.value = 0.14;
-
-      this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.42;
-      this.master.connect(comp);
-      comp.connect(this.ctx.destination);
-
-      // Dedicated BGM Bus with Dynamic Low-Pass Filter (sweeps smoothly during 5s Breathing Window!)
-      this.bgmFilter = this.ctx.createBiquadFilter();
-      this.bgmFilter.type = "lowpass";
-      this.bgmFilter.frequency.value = 6200;
-      this.bgmFilter.Q.value = 0.7;
-
-      this.bgmBus = this.ctx.createGain();
-      this.bgmBus.gain.value = 0.78;
-      this.bgmBus.connect(this.bgmFilter);
-      this.bgmFilter.connect(this.master);
-
-      // Synthesized Stereo Room Impulse Response for Warm Convolver Reverb!
-      this.reverb = this.ctx.createConvolver();
-      const irLen = Math.floor(this.ctx.sampleRate * 1.15);
-      const ir = this.ctx.createBuffer(2, irLen, this.ctx.sampleRate);
-      for (let ch = 0; ch < 2; ch++) {
-        const d = ir.getChannelData(ch);
-        for (let i = 0; i < irLen; i++) {
-          const env = Math.pow(1 - i / irLen, 2.6);
-          d[i] = (Math.random() * 2 - 1) * env * 0.45;
+    if (this.muted || this.hidden || this.disabled) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      if (!this.ctx) {
+        const ctx = this.ctx = new AudioCtx();
+        // Sample data is shared; graph state (especially room tails) is not.
+        const n = Math.floor(ctx.sampleRate * 1.15);
+        this.impulse = ctx.createBuffer(2, n, ctx.sampleRate);
+        this.noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+        let seed = 113; // Don't consume gameplay randomness.
+        const noise = () => ((seed = Math.imul(seed, 16807) >>> 0) / 2147483648) - 1;
+        for (let ch = 0; ch < 2; ch++) {
+          const data = this.impulse.getChannelData(ch);
+          for (let i = 0; i < n; i++) data[i] = noise() * (1 - i / n) ** 2.6 * .45;
         }
+        const data = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = noise();
       }
-      this.reverb.buffer = ir;
-      this.reverbSend = this.ctx.createGain();
-      this.reverbSend.gain.value = 0.24;
-      this.reverbSend.connect(this.reverb);
-      this.reverb.connect(this.master);
-
-      // Pre-build 1s white noise buffer
-      const buf = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      this.noiseBuffer = buf;
+      if (!this.master) this.connectRoom();
+      if (this.ctx.state === "suspended" || this.ctx.state === "interrupted") {
+        this.ctx.resume().catch(() => {}); // next pointer gesture can retry
+      }
+    } catch {
+      // Private webviews may expose a constructor but disallow audio devices.
+      this.disabled = true;
+      this.release();
     }
-    if (this.ctx && this.ctx.state === "suspended") this.ctx.resume();
   }
 
-  // Optional zero-code drop-in for external Suno/Udio/Royalty-free MP3 or OGG loop!
-  loadExternalBgm(url) {
-    if (this.externalAudio) {
-      this.externalAudio.pause();
-      this.externalAudio = null;
+  connectRoom() {
+    const ctx = this.ctx;
+    const comp = this.compressor = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 18;
+    comp.ratio.value = 4.5;
+    comp.attack.value = .006;
+    comp.release.value = .14;
+    this.master = ctx.createGain();
+    this.master.gain.value = .42;
+    this.master.connect(comp);
+    comp.connect(ctx.destination);
+    this.bgmFilter = ctx.createBiquadFilter();
+    this.bgmFilter.type = "lowpass";
+    this.bgmFilter.frequency.value = this.bgmBreather ? 920 : 6200;
+    this.bgmFilter.Q.value = .7;
+    this.bgmBus = ctx.createGain();
+    this.bgmBus.gain.value = .78;
+    this.bgmBus.connect(this.bgmFilter);
+    this.bgmFilter.connect(this.master);
+    this.reverb = ctx.createConvolver();
+    this.reverb.buffer = this.impulse;
+    this.reverbSend = ctx.createGain();
+    this.reverbSend.gain.value = .24;
+    this.reverbSend.connect(this.reverb);
+    this.reverb.connect(this.master);
+  }
+
+  track(node) {
+    this.voices.add(node);
+    node.onended = () => {
+      this.voices.delete(node);
+      node.disconnect();
+    };
+    return node;
+  }
+
+  release() {
+    this.generation++;
+    clearTimeout(this.bgmTimer);
+    this.bgmTimer = null;
+    this.bgmRunning = false;
+    // A gain change alone leaks future notes and room tails on quick resume.
+    for (const name of ["compressor", "master", "reverb", "reverbSend", "bgmFilter", "bgmBus"]) {
+      this[name]?.disconnect();
+      this[name] = null;
     }
-    if (!url) return;
-    const a = new Audio(url);
-    a.loop = true;
-    a.volume = this.muted ? 0 : 0.36;
-    this.externalAudio = a;
+    for (const voice of this.voices) {
+      voice.onended = null;
+      voice.stop(this.ctx.currentTime);
+      voice.disconnect();
+    }
+    this.voices.clear();
+    this.motor = null;
+    this.pendingXp = 0;
+    this.lastXpTime = this.lastHitTime = -Infinity;
   }
 
   setMuted(flag) {
+    if (this.muted === flag) return;
     this.muted = flag;
-    if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(flag ? 0 : 0.42, this.ctx.currentTime, 0.02);
-    }
-    if (this.externalAudio) this.externalAudio.volume = flag ? 0 : 0.36;
+    this.syncOutput();
+  }
+
+  setHidden(flag) {
+    if (this.hidden === flag) return;
+    this.hidden = flag;
+    this.syncOutput();
+  }
+
+  syncOutput() {
+    if (this.hidden || this.muted) this.release();
+    else if (this.wantsMusic) this.startBgm(this.roomTheme, true);
   }
 
   setBreather(flag) {
@@ -110,11 +135,11 @@ class SoundEngine {
   }
 
   // Warm FM Rhodes Electric Piano Voice (Bell attack + mellow sine body -> Reverb!)
-  rhodes(freq, dur = 0.55, vol = 0.075, delay = 0, dest = null) {
-    if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime + delay;
-    const carrier = this.ctx.createOscillator();
-    const mod = this.ctx.createOscillator();
+  rhodes(freq, dur = 0.55, vol = 0.075, delay = 0, dest = null, at = this.ctx?.currentTime) {
+    if (!this.master) return;
+    const now = at + delay;
+    const carrier = this.track(this.ctx.createOscillator());
+    const mod = this.track(this.ctx.createOscillator());
     const modGain = this.ctx.createGain();
     const amp = this.ctx.createGain();
 
@@ -145,11 +170,11 @@ class SoundEngine {
   }
 
   // Warm Plucky Slap/Synth Bass (Lowpass envelope -> tight groove!)
-  bassPluck(freq, dur = 0.22, vol = 0.16, delay = 0) {
-    if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime + delay;
-    const osc = this.ctx.createOscillator();
-    const sub = this.ctx.createOscillator();
+  bassPluck(freq, dur = 0.22, vol = 0.16, delay = 0, at = this.ctx?.currentTime) {
+    if (!this.master) return;
+    const now = at + delay;
+    const osc = this.track(this.ctx.createOscillator());
+    const sub = this.track(this.ctx.createOscillator());
     const flt = this.ctx.createBiquadFilter();
     const amp = this.ctx.createGain();
 
@@ -178,10 +203,10 @@ class SoundEngine {
     sub.stop(now + dur + 0.03);
   }
 
-  tone(freq, endFreq, dur, type = "sine", vol = 0.14, delay = 0, filterHz = 0, sendReverb = false) {
-    if (!this.ctx || this.muted) return;
-    const now = this.ctx.currentTime + delay;
-    const osc = this.ctx.createOscillator();
+  tone(freq, endFreq, dur, type = "sine", vol = 0.14, delay = 0, filterHz = 0, sendReverb = false, at = this.ctx?.currentTime, dest = this.master) {
+    if (!this.master) return;
+    const now = at + delay;
+    const osc = this.track(this.ctx.createOscillator());
     const gain = this.ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
@@ -201,16 +226,16 @@ class SoundEngine {
     } else {
       osc.connect(gain);
     }
-    gain.connect(this.master);
+    gain.connect(dest);
     if (sendReverb && this.reverbSend) gain.connect(this.reverbSend);
     osc.start(now);
     osc.stop(now + dur + 0.03);
   }
 
-  noise(dur, vol = 0.08, bandHz = 1800, q = 1.0, delay = 0, dest = null) {
-    if (!this.ctx || this.muted || !this.noiseBuffer) return;
-    const now = this.ctx.currentTime + delay;
-    const src = this.ctx.createBufferSource();
+  noise(dur, vol = 0.08, bandHz = 1800, q = 1.0, delay = 0, dest = null, at = this.ctx?.currentTime) {
+    if (!this.master || !this.noiseBuffer) return;
+    const now = at + delay;
+    const src = this.track(this.ctx.createBufferSource());
     src.buffer = this.noiseBuffer;
     const flt = this.ctx.createBiquadFilter();
     flt.type = "bandpass";
@@ -227,45 +252,56 @@ class SoundEngine {
     src.stop(now + dur + 0.03);
   }
 
-  startBgm(theme = "living") {
-    this.unlock();
+  startBgm(theme = "living", resume = false) {
+    this.release(); // includes delayed defeat / reward notes
+    this.wantsMusic = true;
     this.roomTheme = theme;
-    if (this.externalAudio) {
-      this.externalAudio.play().catch(() => {});
-      this.bgmRunning = true;
-      return;
-    }
-    if (this.bgmRunning) return;
+    if (!resume) this.step = 0;
+    this.unlock();
+    if (!this.master) return;
     this.bgmRunning = true;
-    this.step = 0;
-    const tick = () => {
-      if (!this.bgmRunning) return;
-      const baseBpm = this.roomTheme === "bedroom" ? 104 : this.roomTheme === "kitchen" ? 116 : 110;
-      const bpm = this.bgmBreather ? baseBpm - 8 : this.bgmUrgent ? baseBpm + 14 : this.bgmFever ? baseBpm + 8 : baseBpm;
-      const stepMs = (60 / bpm / 4) * 1000;
-      this.playBgmStep(this.step);
-      this.step = (this.step + 1) % 128; // Full 8-bar Rhodes Jazz-Funk progression!
-      this.bgmTimer = setTimeout(tick, stepMs);
+    this.layer = this.pendingLayer;
+    const token = this.generation;
+    const bpm = theme === "bedroom" ? 104 : theme === "kitchen" ? 116 : 110;
+    const span = 60 / bpm / 4;
+    let next = this.ctx.currentTime + .025;
+    const pump = () => {
+      if (token !== this.generation) return;
+      const now = this.ctx.currentTime;
+      // JS fills a lookahead window. All instruments use exact audio times.
+      // Skip over a stalled frame in constant time rather than replaying it.
+      if (next < now) {
+        const lost = Math.ceil((now - next) / span);
+        next += lost * span;
+        this.step = (this.step + lost) % 128;
+      }
+      while (next <= now + .105) {
+        if (this.step % 4 === 0) this.layer = this.pendingLayer;
+        this.playBgmStep(this.step, next);
+        this.step = (this.step + 1) % 128;
+        next += span;
+      }
+      this.flushPickup(now);
+      this.bgmTimer = setTimeout(pump, 25);
     };
-    tick();
+    pump();
+    this.startMotor();
   }
 
   stopBgm() {
-    this.bgmRunning = false;
-    clearTimeout(this.bgmTimer);
-    if (this.externalAudio) this.externalAudio.pause();
-  }
-
-  setUrgent(flag) {
-    this.bgmUrgent = flag;
+    this.wantsMusic = false;
+    this.release();
   }
 
   setFever(flag) {
     this.bgmFever = flag;
   }
 
-  playBgmStep(s) {
-    if (this.muted || !this.ctx) return;
+  setLayer(layer) {
+    this.pendingLayer = layer;
+  }
+
+  playBgmStep(s, at) {
     const bar = Math.floor(s / 16);      // 0..7
     const sub = s % 16;                  // 0..15
     const section = Math.floor(bar / 2); // 0=Groove Intro, 1=Main Funk, 2=Chorus Lift, 3=Chill Bridge
@@ -281,36 +317,48 @@ class SoundEngine {
       [220.0, 277.18, 392.0, 493.88],    // A9
       [293.66, 349.23, 440.0, 659.25],   // Dm9
     ];
+    const docking = this.layer === "dock";
+    const chase = this.layer === "chase";
+    const piano = (freq, dur, vol, delay = 0) =>
+      this.rhodes(freq, dur, docking ? vol * .48 : vol, delay, this.bgmBus, at);
+    const thump = (start, end, duration, level, delay = 0) =>
+      this.tone(start, end, duration, "sine", level, delay, 0, false, at, this.bgmBus);
+    const brush = (dur, vol, freq, delay = 0) =>
+      this.noise(dur, vol, freq, 1.1, delay, this.bgmBus, at);
+
     // Syncopated warm electric-piano stabs (never robotic on-beat blocks!)
     if (sub === 0 || (!this.bgmBreather && sub === 10)) {
       const ch = chords[bar];
       const dur = sub === 0 ? 1.15 : 0.42;
       const vol = sub === 0 ? 0.044 : 0.032;
-      ch.forEach((f, idx) => this.rhodes(f, dur, vol, idx * 0.018));
+      ch.forEach((f, idx) => piano(f, dur, vol, idx * 0.018));
     }
 
-    // During 5s Breathing Window, drop drums & play gentle Rhodes arpeggio only!
-    if (this.bgmBreather) {
-      if (sub === 4 || sub === 8 || sub === 12) {
-        const ch = chords[bar];
-        this.rhodes(ch[(sub / 4) % ch.length] * 2, 0.55, 0.038);
+    if (docking) {
+      // A muted double heart sound leaves the contact relay ticks distinct.
+      if (sub % 4 === 0) {
+        thump(86, 43, .16, .26);
+        thump(112, 54, .095, .14, .145);
       }
       return;
     }
+    if (this.bgmBreather && !chase) {
+      if (sub && sub % 4 === 0) piano(chords[bar][sub / 4] * 2, .55, .038);
+      return;
+    }
 
-    // 2. Tight Lo-Fi Funk Drum Kit (Punchy 808 Kick + Brushed Snare + Swung Hi-Hat)
-    const kickHit = sub === 0 || sub === 7 || sub === 10 || (this.bgmUrgent && sub === 14);
-    if (kickHit) {
-      this.tone(128, 38, 0.14, "sine", 0.24);
-      this.noise(0.018, 0.035, 3200, 1.5, 0, this.bgmBus);
+    // Palm-muted plucks answer the bass on the swung offbeats.
+    if ([2, 6, 11, 14].includes(sub)) {
+      const f = chords[bar][(bar + Math.floor(sub / 4)) % 4];
+      this.tone(f * 2, f * 1.98, .125, "triangle", .042, .022, 1550, true, at, this.bgmBus);
     }
-    if (sub === 4 || sub === 12) {
-      this.noise(0.11, 0.095, 2400, 0.9, 0, this.bgmBus);
-      this.tone(195, 115, 0.06, "triangle", 0.075);
-    }
-    if (sub % 2 === 0) {
-      const open = sub === 14;
-      this.noise(open ? 0.075 : 0.022, open ? 0.036 : 0.018, 7600, 2.2, 0, this.bgmBus);
+    if (chase) {
+      if ([0, 7, 10, 14].includes(sub)) thump(128, 38, .14, .20);
+      if (sub === 4 || sub === 12) {
+        brush(.17, .115, 2100);
+        brush(.09, .052, 3900, .037);
+      }
+      if (sub % 2 === 0) brush(.04, .043, 7300, sub % 4 ? .022 : 0);
     }
 
     // 3. Elastic Funk Bassline
@@ -318,21 +366,21 @@ class SoundEngine {
     const root = roots[bar];
     const bassSteps = [1, 0, 0, 1, 0, 0, 1.5, 0, 0, 1.2, 1, 0, 0, 1.5, 0, 1.33];
     const m = bassSteps[sub];
-    if (m > 0) this.bassPluck(root * m, 0.21, 0.15);
+    if (m > 0) this.bassPluck(root * m, .21, chase ? .15 : .11, 0, at);
 
     // 4. Playful Heist Rhodes Lead Melody (only in Chorus / Main Groove, airy spacing!)
-    if (section === 1 || section === 2) {
+    if (this.bgmFever || section === 1 || section === 2) {
       const lead = section === 2
         ? [880, 0, 1046.5, 0, 783.99, 0, 698.46, 0, 880, 0, 1174.66, 0, 1046.5, 0, 783.99, 0]
         : [587.33, 0, 0, 698.46, 0, 880, 0, 783.99, 0, 0, 659.25, 0, 587.33, 0, 0, 0];
       const note = lead[sub];
-      if (note > 0) this.rhodes(note, 0.34, 0.055);
+      if (note > 0) piano(note, .34, .055);
     }
   }
 
   // ===== WARM FOLEY COMBAT & UNBOXING SFX (Zero harsh square/sawtooth beeps!) =====
   playHit(crit = false) {
-    if (!this.ctx || this.muted) return;
+    if (!this.master) return;
     const now = performance.now();
     if (now - this.lastHitTime < 32) return;
     this.lastHitTime = now;
@@ -421,17 +469,81 @@ class SoundEngine {
   }
 
   playCratePop() {
+    this.noise(.032, .14, 860);
+    this.tone(320, 111, .08, "triangle", .14);
     this.playUnboxingFanfare();
   }
 
+  startMotor() {
+    const ctx = this.ctx;
+    const rotor = this.track(ctx.createOscillator());
+    const air = this.track(ctx.createBufferSource());
+    const intake = ctx.createBiquadFilter();
+    intake.type = "bandpass";
+    intake.Q.value = .88;
+    air.buffer = this.noiseBuffer;
+    air.loop = true;
+    const level = ctx.createGain();
+    level.gain.value = 0;
+    rotor.frequency.value = 83;
+    rotor.connect(level);
+    air.connect(intake);
+    intake.connect(level);
+    level.connect(this.master);
+    rotor.start();
+    air.start();
+    this.motor = { rotor, intake, level, load: 0, last: -Infinity };
+  }
+
+  updateMotor(speed, intake) {
+    const m = this.motor;
+    if (!m) return;
+    const now = this.ctx.currentTime;
+    // Keep flywheel inertia without queuing 120 parameter events/second.
+    m.load = Math.min(1, m.load + intake * .16);
+    if (now - m.last < .04) return;
+    const rpm = Math.min(1.5, speed);
+    m.rotor.frequency.setTargetAtTime(83 + rpm * 55 + m.load * 31, now, .058);
+    m.intake.frequency.setTargetAtTime(450 + rpm * 360 + m.load * 720, now, .075);
+    m.level.gain.setTargetAtTime(.022 * rpm + m.load * .033, now, .042);
+    m.load *= .75;
+    m.last = now;
+  }
+
   playXp() {
-    if (!this.ctx || this.muted) return;
-    const now = performance.now();
-    if (now - this.lastXpTime > 650) this.xpCombo = 0;
-    else this.xpCombo = Math.min(11, this.xpCombo + 1);
+    if (!this.master) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastXpTime > .48) {
+      this.xpCombo = 0;
+      this.pendingXp = 0;
+    }
+    this.pendingXp = Math.min(this.pendingXp + 1, 3);
+    this.flushPickup(now);
+  }
+
+  flushPickup(now) {
+    if (!this.pendingXp || now - this.lastXpTime < .056) return;
+    this.pendingXp--;
+    this.rhodes(PICKUP[this.xpCombo], .18, .075, 0, this.master);
+    this.xpCombo = (this.xpCombo + 1) % PICKUP.length;
     this.lastXpTime = now;
-    const scale = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0, 2349.32, 2637.02];
-    this.rhodes(scale[this.xpCombo], 0.18, 0.075, 0, this.master);
+  }
+
+  playCatLock() {
+    // Two rising collar bells, distinct from the low paw impact.
+    this.tone(880, 1175, .096, "sine", .16);
+    this.tone(1175, 1568, .115, "sine", .14, .108);
+  }
+
+  playDockEnter() {
+    this.noise(.034, .1, 1450);
+    this.rhodes(392, .18, .13, 0, this.master);
+    this.rhodes(587, .24, .13, .072, this.master);
+  }
+
+  playDockLeave() {
+    this.tone(494, 330, .155, "triangle", .125);
+    this.tone(294, 196, .125, "sine", .1, .085);
   }
 
   playBigGold() {
