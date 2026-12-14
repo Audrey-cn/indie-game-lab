@@ -120,6 +120,12 @@ export function updateDirector(d, { ball: b, track, dt, elapsed = 0, manualDelta
   }
   let dist = (11.8 + Math.min(4, Math.max(0, speed - 6) * 0.45)) * (track.worldType === 'indoor_home' ? 0.85 : 1);
   let pitch = 0.62, fov = aspect < 0.95 ? 54 : 46;
+  // The near-field opening is a visual postcard. Ease back to the standard
+  // chase pitch beyond the first meadow; yaw and all drive vectors are intact.
+  if (track.index === 0 && track.start) {
+    const t=clamp(Math.hypot(b.x-track.start.x,b.z-track.start.z)/32,0,1);
+    pitch=.37 + .25*t*t*(3-2*t);
+  }
   if (freeMode === CAMERA_MODES.MANUAL_ORBIT) { dist = 15.2; pitch = d.orbitPitch ?? 0.77; fov += 3; }
   if (freeMode === CAMERA_MODES.LOCKED_SETPIECE) { dist = 16.5; pitch = 0.58; fov = 53; }
   if (riding) {

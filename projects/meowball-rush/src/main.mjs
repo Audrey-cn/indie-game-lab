@@ -25,8 +25,10 @@ import { generateClearPoster } from "./poster.mjs";
 import { recoveryCue, recoveryInputGain, FALL_MESSAGES, findFallZone, beginFallRecovery, advanceFallRecovery } from './fall-feedback.mjs';
 import { createFallEffect, updateFallEffects, updateLandingPreview } from './fall-effects.mjs';
 import { resetBallToCheckpoint } from './checkpoint-runtime.mjs';
-import { createMagicBurst, updateMagicBursts } from './magic-effects.mjs';
+import { createFlightFX, createMagicBurst, updateMagicBursts } from './magic-effects.mjs';
 import { GLB_MODELS } from "./models/manifest.mjs";
+import { unpackGlb } from "./packed-glb.mjs";
+import { initStorybook } from "./storybook.mjs";
 import coverUrl from "./assets/cover.webp";
 
 const gltfLoader = new GLTFLoader();
@@ -46,7 +48,7 @@ function loadGlbModel(key, onReady) {
     return;
   }
   pendingGlbLoads.set(key, [onReady]);
-  gltfLoader.load(url, (gltf) => {
+  const loadOk = (gltf) => {
     const root = gltf.scene;
     const box = new THREE.Box3().setFromObject(root);
     const size = box.getSize(new THREE.Vector3());
@@ -65,10 +67,16 @@ function loadGlbModel(key, onReady) {
     for (const ready of callbacks) ready(SkeletonUtils.clone(wrapper), gltf.animations || []);
     cameraOcclusion?.refresh();
     cameraSightline?.refresh();
-  }, undefined, (error) => {
+  };
+  const loadFailed = (error) => {
     pendingGlbLoads.delete(key);
     console.warn(`Unable to load GLB model: ${key}`, error);
-  });
+  };
+  if (url.startsWith('data:application/gzip;base64,')) {
+    unpackGlb(url).then(bytes => gltfLoader.parseAsync(bytes, '')).then(loadOk, loadFailed);
+  } else {
+    gltfLoader.load(url, loadOk, undefined, loadFailed);
+  }
 }
 
 const SAVE_KEY = "meowball_rush_save_v1";
@@ -184,14 +192,17 @@ function initGraphics() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
+  renderer.toneMappingExposure = 1.06;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   scene = new THREE.Scene();
   // Soft Luminous Studio Environment Reflections for Hunyuan 3D PBR Models!
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const reflectionStudio = new RoomEnvironment();
+  scene.environment = pmrem.fromScene(reflectionStudio, 0.04).texture;
+  reflectionStudio.dispose();
+  pmrem.dispose();
   scene.environmentIntensity = 0.65;
 
   camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 220);
@@ -204,9 +215,9 @@ function initGraphics() {
   composer.addPass(new OutputPass());
 
   // Warm WitchSpring Lighting + Soft Real-Time Sunlight Shadows!
-  const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0x8b74bd, 1.0);
+  const hemiLight = new THREE.HemisphereLight(0xe9f6ff, 0xe2c6ac, .84);
   scene.add(hemiLight);
-  sunLight = new THREE.DirectionalLight(0xfff5d6, 1.4);
+  sunLight = new THREE.DirectionalLight(0xffe3a8, 1.85);
   sunLight.position.set(18, 36, 16);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
@@ -245,6 +256,8 @@ let cameraSightline = null;
 let dynamicMeshes = null;
 let kittyRig = null;
 const trailPoints = [];
+const tailPool = Array.from({length:24},()=>new THREE.Vector3());
+let tailIndex = 0;
 let trailMesh = null;
 
 function isCatUnlocked(cat) {
@@ -281,7 +294,7 @@ function isTrackUnlocked(idx) {
 function updateGyroUI() {
   const lBtn = document.getElementById("btn-lobby-gyro");
   const hBtn = document.getElementById("btn-hud-gyro");
-  lBtn.textContent = gyroEnabled ? "📱 陀螺仪：开" : "📱 陀螺仪：关";
+  lBtn.textContent = gyroEnabled ? "◈ 陀螺仪：开" : "◈ 陀螺仪：关";
   lBtn.classList.toggle("on", gyroEnabled);
   hBtn.classList.toggle("active", gyroEnabled);
 }
@@ -358,20 +371,22 @@ function attachCatAnimations(targetRig, model, animations, initialClip = "Idle")
 function syncLobbyShowcase(cat) {
   if (!cat) return;
   if (lobbyShowcaseRig && lobbyShowcaseCatId === cat.id) {
-    lobbyShowcaseRig.root.visible = !lobbyScreen.hidden;
+    lobbyShowcaseRig.root.visible = lobbyShowcaseRig.shadow.visible = !lobbyScreen.hidden;
     return;
   }
   if (lobbyShowcaseRig) {
-    scene.remove(lobbyShowcaseRig.root);
+    scene.remove(lobbyShowcaseRig.root, lobbyShowcaseRig.shadow);
     lobbyShowcaseRig.dispose(loadedGlbCache);
     lobbyShowcaseRig = null;
   }
   lobbyShowcaseCatId = cat.id;
   lobbyShowcaseRig = createKittyBall(cat);
-  lobbyShowcaseRig.root.position.set(0, 9.8, 0);
+  lobbyShowcaseRig.root.position.set(0, 9.0, 0);
+  lobbyShowcaseRig.shadow.position.set(0, 8.056, 0);
+  lobbyShowcaseRig.shadow.scale.setScalar(1.35);
   lobbyShowcaseRig.root.scale.setScalar(1.45);
-  lobbyShowcaseRig.root.visible = !lobbyScreen.hidden;
-  scene.add(lobbyShowcaseRig.root);
+  lobbyShowcaseRig.root.visible = lobbyShowcaseRig.shadow.visible = !lobbyScreen.hidden;
+  scene.add(lobbyShowcaseRig.root, lobbyShowcaseRig.shadow);
   const glbKey = cat.glbKey || "cat-witch";
   const targetRig = lobbyShowcaseRig;
   loadGlbModel(glbKey, (model, animations) => {
@@ -383,7 +398,7 @@ function syncLobbyShowcase(cat) {
 
 function renderLobby() {
   document.getElementById("lobby-stars").textContent = `⭐ ${save.totalStars}`;
-  document.getElementById("lobby-best").textContent = save.bestTourneyTime > 0 ? `🏆 冒险余时 ${save.bestTourneyTime.toFixed(1)}s` : "🏆 冒险余时 —";
+  document.getElementById("lobby-best").textContent = save.bestTourneyTime > 0 ? `冒险余时 ${save.bestTourneyTime.toFixed(1)}s` : "冒险余时 —";
   updateGyroUI();
   const shownCatFor3D = CATS.find((c) => c.id === previewCatId) || getSelectedCat();
   syncLobbyShowcase(shownCatFor3D);
@@ -467,6 +482,8 @@ function renderLobby() {
   document.getElementById("cat-bars").innerHTML = barDefs
     .map(([k, pct]) => `<div class="sbar-row"><span>${k}</span><div class="sbar-track"><div class="sbar-fill" style="width:${Math.min(100, Math.round(pct * 100))}%"></div></div></div>`)
     .join("");
+  const practiceStage = document.getElementById("practice-stage");
+  if (practiceStage) practiceStage.textContent = TRACKS[selectedPracticeTrack].name;
   const catGoBtn = document.getElementById("btn-cat-go");
   if (catGoBtn) {
     const activeCat = getSelectedCat();
@@ -578,6 +595,7 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
   const track = TRACKS[trackIndex];
   const cat = getSelectedCat();
 
+  state?.flightFX?.dispose();
   if (state?.fallEffects) updateFallEffects(state.fallEffects, 2);
   if (state?.magicBursts) updateMagicBursts(state.magicBursts, 2);
   cameraOcclusion?.dispose();
@@ -586,7 +604,7 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
     scene.remove(trackRoot);
     disposeCourseSceneResources(dynamicMeshes, trackRoot, loadedGlbCache);
   }
-  if (lobbyShowcaseRig) lobbyShowcaseRig.root.visible = false;
+  if (lobbyShowcaseRig) lobbyShowcaseRig.root.visible = lobbyShowcaseRig.shadow.visible = false;
   if (kittyRig) {
     scene.remove(kittyRig.root);
     scene.remove(kittyRig.shadow);
@@ -602,11 +620,10 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
 
   scene.background = new THREE.Color(track.skyTop);
   lastTs = null;
-  // Crisp sunlit visibility on Track 1 (pushed fog far back so the whole Sky Garden is crystal clear!)
-  scene.fog = trackIndex === 0
-    ? new THREE.Fog(track.fogColor, 64, 185)
-    : new THREE.Fog(track.fogColor, 54, 165);
-  sunLight.color.setHex(track.sunColor);
+  const daylight = trackIndex < 7;
+  scene.fog = daylight ? new THREE.Fog(0xb9e8ff, 82, 205) : new THREE.Fog(track.fogColor, 95, 210);
+  sunLight.color.setHex(daylight ? 0xffe3a8 : track.sunColor);
+  sunLight.intensity = daylight ? 1.85 : 1.32;
 
   const built = buildTrackScene(track);
   trackRoot = built.group;
@@ -677,6 +694,7 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
     shownTips: new Set(),
     fallEffects: [],
     magicBursts: [],
+    flightFX: createFlightFX(trackRoot),
     activeAct: 0,
     urgentLastSec: 10,
     camPos: new THREE.Vector3(track.start.x + 8.5, track.start.y + 10.5, track.start.z + 11.5),
@@ -693,7 +711,9 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
   };
 
   kittyRig.root.position.set(state.ball.x, state.ball.y, state.ball.z);
-  document.getElementById("hud-track").textContent = `🌸 ${track.name}`;
+  document.getElementById("hud-track").textContent = track.name;
+  const hudMode = document.getElementById("hud-mode");
+  if (hudMode) hudMode.textContent = mode === 'tourney' ? '冒险 · 余时结转' : '练习 · 单关计时';
   document.getElementById('time-penalties').replaceChildren();
   lobbyScreen.hidden = true;
   resultScreen.hidden = true;
@@ -1080,7 +1100,9 @@ function tick(ts) {
     animateStageV42Landmarks(dynamicMeshes, tSec, dt);
     if (lobbyShowcaseRig && !lobbyScreen.hidden) {
       lobbyShowcaseRig.root.visible = true;
-      lobbyShowcaseRig.root.position.set(0, 9.75 + Math.sin(tSec * 2.4) * 0.14, 0);
+      const hop = Math.sin(tSec*1.55)**2;
+      lobbyShowcaseRig.root.position.set(0, 9.00 + hop*.22, 0);
+      lobbyShowcaseRig.shadow.scale.setScalar(1.32 - hop*.14);
       lobbyShowcaseRig.kitty.rotation.y = tSec * 0.9;
       lobbyShowcaseRig.bubbleMat.uniforms.uTime.value = tSec;
       lobbyShowcaseRig.updateAccessories(tSec);
@@ -1095,9 +1117,13 @@ function tick(ts) {
       }
       const inWardrobe = currentHubTab === "cats";
       const isPortrait = window.innerHeight > window.innerWidth * 1.05;
-      const dist = inWardrobe ? (isPortrait ? 4.4 : 3.6) : (isPortrait ? 6.4 : 5.4);
-      const camY = inWardrobe ? 10.3 : 11.2;
-      const lookY = inWardrobe ? 8.85 : 9.1;
+      const dist = inWardrobe ? (isPortrait ? 5.4 : 4.5) : (isPortrait ? 6.4 : 5.4);
+      const camY = inWardrobe ? 10.1 : 10.55;
+      const lookY = inWardrobe ? (isPortrait ? 8.35 : 9.05) : 9.2;
+      if (camera.fov !== (isPortrait ? 54 : 42)) {
+        camera.fov = isPortrait ? 54 : 42;
+        camera.updateProjectionMatrix();
+      }
       camera.position.lerp(new THREE.Vector3(Math.sin(tSec * 0.22) * 1.2, camY, dist), Math.min(1, dt * 4.5));
       camera.lookAt(0, lookY, 0);
     } else {
@@ -1674,6 +1700,7 @@ function updateVisuals(dt) {
   }
   kittyRig.updateAccessories(state.elapsed);
   state.turnSmooth += (turnDelta - state.turnSmooth) * Math.min(1, dt * 8);
+  state.flightFX?.step(state, dt);
 
   // Detect landing impact & jump impulse for elastic jelly squash-and-stretch + camera spring dip!
   if (!state.lastGrounded && b.grounded && state.lastVy < -2.2) {
@@ -1797,15 +1824,16 @@ function updateVisuals(dt) {
   // Wide Tapered Pastel Rainbow Ribbon Trail — anchored strictly BEHIND the ball's outer edge (zero clipping!)
   const dirX = spd > 0.25 ? b.vx / spd : -Math.sin(b.facing);
   const dirZ = spd > 0.25 ? b.vz / spd : -Math.cos(b.facing);
-  const tailOrigin = new THREE.Vector3(
+  const tailOrigin = tailPool[tailIndex++ % tailPool.length].set(
     b.x - dirX * (b.r + 0.16),
     b.y - b.r * 0.48,
     b.z - dirZ * (b.r + 0.16)
   );
-  if (b.fallRecovery) trailPoints.length = 0;
+  if (b.fallRecovery || b.portalFlash > .39) trailPoints.length = 0;
   trailPoints.unshift(tailOrigin);
   if (trailPoints.length > 24) trailPoints.pop();
-  trailMesh.visible = !b.fallRecovery && spd > 1.2 && b.popTimer <= 0;
+  trailMesh.visible = !b.fallRecovery && (b.portalFlash || 0) < .39 && spd > 1.2 && b.popTimer <= 0;
+  if (trailMesh.material.uniforms?.uSpeed) trailMesh.material.uniforms.uSpeed.value = Math.min(1, spd / 14);
   const attr = trailMesh.geometry.attributes.position;
   for (let i = 0; i < 24; i++) {
     const pt = trailPoints[Math.min(i, trailPoints.length - 1)] || tailOrigin;
@@ -1982,6 +2010,7 @@ function respawnToCheckpoint() {
   Object.assign(state, { squash: 0, squashVel: 0, turnSmooth: 0,
     camSpringY: 0, camSpringVy: 0, lastVy: 0, lastGrounded: false });
   trailPoints.length = 0;
+  state.flightFX?.reset();
   updateFallEffects(state.fallEffects, 2);
   updateMagicBursts(state.magicBursts ||= [], 2);
   cameraOcclusion?.reset();
@@ -2132,29 +2161,75 @@ document.getElementById("sens-slider").oninput = (e) => {
   document.getElementById("sens-val").textContent = `${save.mouseSens.toFixed(1)}×`;
   writeSave(save);
 };
-document.getElementById("btn-pause-lobby").onclick = () => {
-  cameraOcclusion?.reset();
+function mountLobbyValley() {
+  const preview = buildTrackScene(TRACKS[0]);
+  trackRoot = preview.group;
+  dynamicMeshes = preview.dynamicMeshes;
+  scene.add(trackRoot);
+  mountTrackModels(preview);
+  scene.background = new THREE.Color(TRACKS[0].skyTop);
+  scene.fog = new THREE.Fog(0xb9e8ff, 82, 205);
+  sunLight.position.set(18, 36, 16);
+  sunLight.target.position.set(0, 8, 0);
+  sunLight.color.setHex(0xffe3a8);
+  sunLight.intensity = 1.85;
+  frameLobbyCamera();
+}
+
+function frameLobbyCamera() {
+  camera.position.set(0,10.55, window.innerHeight > window.innerWidth*1.05 ? 6.4 : 5.4);
+  camera.lookAt(0,9.2,0);
+}
+
+function returnToLobby() {
+  const rebuildValley = state?.trackIndex !== 0;
+  state?.flightFX?.dispose();
+  if (state?.fallEffects) updateFallEffects(state.fallEffects, 2);
+  if (state?.magicBursts) updateMagicBursts(state.magicBursts, 2);
+  cameraOcclusion?.dispose();
   cameraSightline?.reset();
-  if (state) state.phase = "ended";
+  cameraOcclusion = cameraSightline = null;
+  if (kittyRig) {
+    scene.remove(kittyRig.root, kittyRig.shadow);
+    kittyRig.dispose(loadedGlbCache);
+    kittyRig = null;
+  }
+  if (trailMesh) {
+    scene.remove(trailMesh);
+    trailMesh.geometry.dispose();
+    trailMesh.material.dispose();
+    trailMesh = null;
+  }
+  state = null;
+  dynamicMeshes?.sky?.position.set(0,8,0);
+  if (rebuildValley && trackRoot) {
+    scene.remove(trackRoot);
+    disposeCourseSceneResources(dynamicMeshes, trackRoot, loadedGlbCache);
+    mountLobbyValley();
+  }
+  sunLight.position.set(18, 36, 16);
+  sunLight.target.position.set(0, 8, 0);
   sfx.playLobbyBgm();
+  currentHubTab = 'tracks';
   pauseScreen.hidden = true;
   hudEl.hidden = true;
   resultScreen.hidden = true;
   lobbyScreen.hidden = false;
+  frameLobbyCamera();
   renderLobby();
-};
-document.getElementById("btn-res-lobby").onclick = () => {
-  cameraOcclusion?.reset();
-  cameraSightline?.reset();
-  sfx.playLobbyBgm();
-  resultScreen.hidden = true;
-  lobbyScreen.hidden = false;
-  renderLobby();
-};
+}
+document.getElementById("btn-pause-lobby").onclick = returnToLobby;
+document.getElementById("btn-res-lobby").onclick = returnToLobby;
 document.getElementById("btn-mute").onclick = (e) => {
   sfx.setMuted(!sfx.muted);
   e.target.textContent = sfx.muted ? "🔇" : "🔊";
 };
+
+initStorybook(() => {
+  currentHubTab = 'tracks';
+  previewCatId = null;
+  renderLobby();
+});
 
 // Boot with Track 0 preview rendered live behind Lobby (clear low-fog sky)!
 function boot() {
@@ -2165,13 +2240,7 @@ function boot() {
     showGraphicsError("此游戏需要 WebGL 2。请开启浏览器硬件加速并重启浏览器，或换用支持 WebGL 2 的设备。");
     return;
   }
-  const initBuilt = buildTrackScene(TRACKS[0]);
-  trackRoot = initBuilt.group;
-  dynamicMeshes = initBuilt.dynamicMeshes;
-  scene.background = new THREE.Color(TRACKS[0].skyTop);
-  scene.fog = new THREE.Fog(TRACKS[0].fogColor, 64, 185);
-  scene.add(trackRoot);
-  mountTrackModels(initBuilt);
+  mountLobbyValley();
   renderLobby();
   frameId = requestAnimationFrame(tick);
 }

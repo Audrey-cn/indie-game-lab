@@ -33,11 +33,21 @@ const result = await esbuild.build({
   bundle: true,
   write: false,
   minify: true,
-  legalComments: "none",
+  legalComments: "eof",
   format: "iife",
   platform: "browser",
   target: "es2020",
-  loader: { ".webp": "dataurl", ".glb": "dataurl", ".mp3": "dataurl", ".ogg": "dataurl", ".m4a": "dataurl" },
+  plugins: [{
+    name: 'lossless-inline-GLB',
+    setup(build) {
+      build.onLoad({ filter: /\.glb$/ }, async ({ path }) => {
+        const bytes = gzipSync(await readFile(path), { level: 9 });
+        const inline = 'data:application/gzip;base64,' + bytes.toString('base64');
+        return { contents: 'export default ' + JSON.stringify(inline), loader: 'js' };
+      });
+    },
+  }],
+  loader: { ".webp": "dataurl", ".mp3": "dataurl", ".ogg": "dataurl", ".m4a": "dataurl" },
 });
 
 const [{ text: bundle }] = result.outputFiles;

@@ -1121,11 +1121,18 @@ check('v4.2 fresh saves unlock all ten stages and flagship shortcuts launch in o
 
 check('v4.2 boot preview retains its landmark registry for the first stage cleanup',()=>{
   const preview={group:new THREE.Group(),dynamicMeshes:{v42LandmarkAnimations:[]}};
-  const context=vm.createContext({THREE,TRACKS,scene:new THREE.Scene(),trackRoot:null,dynamicMeshes:null,
-    buildTrackScene:()=>preview});
-  vm.runInContext(sourceBetween('const initBuilt = buildTrackScene(', 'mountTrackModels(initBuilt)'),context);
+  const scene=new THREE.Scene();
+  let mounted, framed=0;
+  const context=vm.createContext({THREE,TRACKS,scene,trackRoot:null,dynamicMeshes:null,
+    buildTrackScene:()=>preview, mountTrackModels:next=>{mounted=next;},
+    frameLobbyCamera:()=>{framed++;},
+    sunLight:{position:{set:noop},target:{position:{set:noop}},color:{setHex:noop}}});
+  vm.runInContext(sourceBetween('function mountLobbyValley()', 'function frameLobbyCamera()')+'\nmountLobbyValley();',context);
   assert.equal(context.trackRoot,preview.group);
   assert.equal(context.dynamicMeshes,preview.dynamicMeshes,'first stage launch loses the preview resource registry');
+  assert.equal(scene.children[0],preview.group);
+  assert.equal(mounted,preview);
+  assert.equal(framed,1);
 });
 
 check('v4.2 paused landmarks retain their gameplay pose and resume without a clock jump',()=>{

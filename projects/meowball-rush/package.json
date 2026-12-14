@@ -18,7 +18,10 @@
     "verify:audio": "node --test scripts/verify-audio.mjs",
     "verify:offline": "node scripts/verify-offline-artifact.mjs",
     "verify:wave-a": "npm run verify:physics && npm run verify:models && node --test scripts/verify-resilience.mjs scripts/verify-controls.mjs scripts/verify-cat-career.mjs scripts/verify-stages-w2.mjs scripts/verify-audio.mjs && npm run verify:offline",
-    "verify:wave-a-browser": "npm run verify:webgl && node scripts/verify-wave-a-browser.mjs && node scripts/verify-audio-browser.mjs && node scripts/verify-wave-a-audio-integration.mjs"
+    "verify:wave-a-browser": "npm run verify:webgl && node scripts/verify-wave-a-browser.mjs && node scripts/verify-audio-browser.mjs && node scripts/verify-wave-a-audio-integration.mjs",
+    "verify:visuals-w3": "node scripts/verify-visuals-w3.mjs",
+    "verify:packed-models": "node scripts/verify-packed-models.mjs",
+    "verify:cat-fx-w3": "node --test scripts/verify-cat-fx-w3.mjs"
   },
   "dependencies": {
     "three": "^0.182.0"

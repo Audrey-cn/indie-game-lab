@@ -1,12 +1,13 @@
 // Architectural scenery only: no colliders, lights, textures or DOM dependencies.
 // Call after the authored floors exist, then refresh an active camera cutaway.
 import { samplePath, polylineLength, getRouteRibbonRows, getChuteShellRows, getCompanionChute } from './course-math.mjs';
+import { tintGeometry, paintedToon } from './world-watercolor.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
 const geometryCaches = new WeakMap(), materialCaches = new WeakMap();
 const STAGE_KINDS = {
-  academy: ['storybook-watermill', 'flower-stone-arch', 'brook-windmill'],
+  academy: ['flower-stone-arch', 'storybook-watermill', 'brook-windmill'],
   garden: ['towering-bookcase', 'glowing-floor-lamp', 'toy-castle', 'toy-train-viaduct'],
   honey: ['striped-market-stalls', 'bread-oven-chimney', 'tiered-town-fountain'],
   mushroom: ['gothic-waterfall-arch'],
@@ -176,12 +177,30 @@ function buildLandmark(THREE, kind, toonMat, seed) {
     }
   };
 
+  if(['storybook-watermill','flower-stone-arch','brook-windmill'].includes(kind)){
+    const r=kind==='flower-stone-arch'?2.94:3.75;
+    add(root,'cylinder',0xa28366,0,-6.04,0,r*.95,12,r*.88,'weathered-foundation');
+    puff(root,0x65af73,0,-.35,0,r,.61,r*.95,'meadow-cap');
+    for(let i=0;i<10;i++) puff(root,i%2?0x81bd56:0x45996d,Math.sin(i*TAU/10)*r*.86,-.31,Math.cos(i*TAU/10)*r*.8,.55,.55,.55,'planted-bank');
+  }
   if (kind === 'storybook-watermill') {
     box(root, 0xe9d6b3, 0, 2.5, -.7, 4.8, 5, 3.6, 'watermill-stone-house');
-    roof(root, 0, 5.4, -.7, 5.7, 1.9, 4.2, 0xb7785b);
+    roof(root, 0, 5.4, -.7, 5.7, 1.9, 4.2, 0xc65b38);
+    for (const side of [-1,1]) for(let i=0;i<5;i++){
+      const rib=box(root,i%2?0xc36946:0xea9260,side*(.26+i*.56),6.3-i*.38,-.7,.18,.15,4.45,'terracotta-shingle');
+      rib.rotation.z=side*-.58;
+    }
+    box(root, 0xab684c, 1.45, 5.9, -1.4, .66, 2.1, .61, 'mill-chimney');
+    box(root, 0x764a3b, 1.45, 6.88, -1.4, .8, .22, .75, 'chimney-pot');
+    box(root, 0xffdf9c, 0, 5.23, 1.3, 5.2, .21, .28, 'mill-fascia');
     for (const x of [-2.25, 0, 2.25]) box(root, 0x966543, x, 2.6, 1.14, .17, 4.9, .12, 'half-timbered-frame');
     for (const x of [-1.2, 1.2]) box(root, 0x9dd9da, x, 3.5, 1.22, .8, 1.1, .08, 'brook-window');
-    sails(0, 2.7, 1.95, 0xc69c61, 2.65, true);
+    sails(0, 2.7, 1.95, 0xe19e58, 2.65, true);
+    for(const side of [-1,1]){
+      box(root,0x584433,side*1.34,2.68,1.34,2.55,.14,.23,'mill-sill');
+      box(root,0x995f40,side*1.2,3.5,1.3,.095,1.1,.09,'oak-mullion');
+      flower(side*2.3, 2.95,1.45,0xffacaf);
+    }
     box(root, 0x7edbd9, 0, .06, 2, 6.4, .12, 2, 'cel-brook-millrace');
     for (const x of [-2.7, 2.7]) puff(root, 0xaac791, x, .15, 1.1, .8, .32, .7, 'mossy-brook-bank');
   } else if (kind === 'flower-stone-arch') {
@@ -460,7 +479,7 @@ function buildLandmark(THREE, kind, toonMat, seed) {
 // Rigid parts become a handful of per-material meshes per building or moving
 // pivot. Deforming aurora strips retain their own geometry. Primitive caches
 // are never mutated or disposed.
-function batchStaticParts(THREE, root) {
+function batchStaticParts(THREE, root, palette) {
   const scopes = [], names = new Set();
   root.updateMatrixWorld(true);
   let before = 0, after = 0;
@@ -475,8 +494,12 @@ function batchStaticParts(THREE, root) {
       for (let p = node.parent; p && p !== scope; p = p.parent) if (p.userData.v42Animated) return;
       const part = node.geometry.index ? node.geometry.toNonIndexed() : node.geometry.clone();
       part.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld));
-      if (!buckets.has(node.material)) buckets.set(node.material, []);
-      buckets.get(node.material).push(part); originals.push(node);
+      // Retain separate glow/alpha passes and every articulated pivot. The
+      // opaque, non-emissive timbers and painted cladding can share one draw.
+      const base = node.material, ink = base.transparent || base.emissiveIntensity ? base : palette;
+      if (ink === palette) tintGeometry(part, base.color);
+      if (!buckets.has(ink)) buckets.set(ink, []);
+      buckets.get(ink).push(part); originals.push(node);
     });
     for (const node of originals) node.removeFromParent();
     for (const [mat, parts] of buckets) {
@@ -506,6 +529,8 @@ export function populateStageV42Landmarks(THREE, track, parent, dynamic, toonMat
   const kinds = STAGE_KINDS[track.id];
   if (!kinds) return group;
   const clear = floorClearance(track), placements = group.userData.placements;
+  const palette = paintedToon(toonMat(0xffffff, 0, 0));
+  palette.vertexColors = true;
   let serial = 0;
   for (const route of [...(track.routes || []), ...(track.chutes || [])]) {
     if (!route.points?.length) continue;
@@ -527,11 +552,17 @@ export function populateStageV42Landmarks(THREE, track, parent, dynamic, toonMat
           role: act?.role ?? null, side, alongRoute, radius: r, footprint, mesh: built.root, cluster: built.root };
         built.root.position.set(x, p.y - .3, z);
         built.root.rotation.y = Math.atan2(-nx * side, -nz * side);
+        if(track.id==='academy' && kind==='storybook-watermill' && route.id==='brook-bridge'){
+          // Face the approach at the ford. The sweep-tested radius still
+          // encloses the whole rotated building and turning paddles.
+          built.root.rotation.y = Math.atan2(track.start.x-x,track.start.z-z)+.3;
+          built.root.position.y = track.fallZones.find(z=>z.routeIds.includes(route.id))?.y ?? built.root.position.y;
+        }
         const nearby = placements.some(other => Math.hypot(x - other.mesh.position.x, z - other.mesh.position.z) < (r + other.radius) * .85);
         if (nearby || !clear(footprint) || isClear && !isClear(footprint, meta)) { group.userData.rejectedCount++; continue; }
         Object.assign(built.root.userData, { kind, stageId: track.id, routeId: route.id, actId: meta.actId,
           side, alongRoute, radius: r, footprint, animationCount: built.animations.length });
-        batchStaticParts(THREE, built.root); group.add(built.root); placements.push(meta);
+        batchStaticParts(THREE, built.root, palette); group.add(built.root); placements.push(meta);
         dynamic.v42LandmarkAnimations.push(...built.animations); placed = true; break;
       }
       if (!placed) for (const geometry of built.owned) geometry.dispose();
@@ -545,6 +576,7 @@ export function populateStageV42Landmarks(THREE, track, parent, dynamic, toonMat
  * drift after pausing. dt is accepted to match animateFairytaleScenery. */
 export function animateStageV42Landmarks(dynamic, elapsed, dt) {
   const time = Number.isFinite(elapsed) ? elapsed : 0;
+  dynamic?.paintTime?.(time);
   for (const entry of dynamic?.v42LandmarkAnimations || []) {
     const { mesh, baseRotation, phase, frequency, axis } = entry;
     mesh.rotation.set(...baseRotation);

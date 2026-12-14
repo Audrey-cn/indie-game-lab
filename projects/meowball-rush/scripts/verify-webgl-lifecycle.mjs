@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { stat } from 'node:fs/promises';
+import { installVisualQaClock } from './visual-qa-clock.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const standalone = new URL('../index.html', import.meta.url);
 assert((await stat(standalone)).size <= 15_000_000);
@@ -38,16 +39,15 @@ try {
       proto[method] = function(...args) { stats.draws++; return draw.apply(this,args); };
     }
   });
+  await page.addInitScript(installVisualQaClock);
   await page.goto(standalone.href);
   const click = selector => page.locator(selector).evaluate(button => button.click());
   const read = () => page.evaluate(() => window.webglStats);
   async function run(selector) {
     const before = await read();
-    await click(selector);
+    await page.locator(selector).evaluate(button => { window.lockVisualQaClock(14);button.click(); });
     await page.locator('#hud').waitFor({state:'visible'});
-    await page.evaluate(async () => {
-      for(let i=0;i<5;i++) await new Promise(requestAnimationFrame);
-    });
+    await page.waitForFunction(()=>window.visualQaClockReady());
     await page.keyboard.press('Escape');
     await page.locator('#pause-screen').waitFor({state:'visible'});
     const after = await read();

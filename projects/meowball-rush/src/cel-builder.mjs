@@ -316,81 +316,107 @@ export function createSkyDome(track) {
   return sky;
 }
 
+// Preserve the painted albedo and authored GLB skinning. Quantize only the
+// sun component, not the eye highlights or ACES output. The inner amber edge
+// falls back into plum ink at the silhouette, even on the dark witch's hat.
+function illustrateFur(material) {
+  const compile = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + '_storybook_fur';
+  material.onBeforeCompile = function(shader, renderer) {
+    compile.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec3 furKey = normalize(vec3(.5, .84, .46));
+      #if NUM_DIR_LIGHTS > 0
+        furKey = directionalLights[0].direction;
+      #endif
+      float sun = dot(normal, furKey);
+      float facing = clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+      float band = .64 + .22*smoothstep(-.13,.01,sun) + .25*smoothstep(.48,.63,sun);
+      float furRim = pow(1.-facing,2.4)*(.26+.74*smoothstep(-.52,.68,sun));
+      vec3 shade = mix(vec3(.85,.80,1.06),vec3(1.1,.98,.86),smoothstep(-.25,.15,sun));
+      outgoingLight = outgoingLight * shade * band + vec3(.75,.43,.18)*furRim;
+      outgoingLight = mix(vec3(.035,.015,.055),outgoingLight,smoothstep(.015,.145,facing));
+      #include <opaque_fragment>
+    `);
+  };
+}
+
 export function createBubbleMaterial(tintHex = 0xb67cff) {
-  const col = new THREE.Color(tintHex);
   return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: { uColor: { value: col }, uTime: { value: 0 } },
-    vertexShader: `
-      varying vec3 vNormal;
-      varying vec3 vViewPos;
-      void main() {
-        vNormal = normalize(normalMatrix * normal);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mv.xyz;
-        gl_Position = projectionMatrix * mv;
+    transparent:true, depthWrite:false,
+    uniforms:{uColor:{value:new THREE.Color(tintHex)},uTime:{value:0}},
+    vertexShader:`
+      varying vec3 vNormal, vViewPos, vFilm;
+      void main(){
+        vNormal=normalize(normalMatrix*normal);
+        vFilm=normal;
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        vViewPos=-mv.xyz;
+        gl_Position=projectionMatrix*mv;
       }
     `,
-    fragmentShader: `
+    fragmentShader:`
       uniform vec3 uColor;
       uniform float uTime;
-      varying vec3 vNormal;
-      varying vec3 vViewPos;
-      void main() {
-        vec3 N = normalize(vNormal);
-        vec3 V = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.2);
-        vec3 L = normalize(vec3(0.45, 0.85, 0.55));
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 36.0);
-        vec3 rainbow = 0.5 + 0.5 * cos(uTime * 1.4 + N.xyx * 3.2 + vec3(0.0, 2.0, 4.0));
-        vec3 col = mix(uColor, rainbow, 0.36) * (0.7 + fresnel * 0.95) + vec3(1.0) * spec * 1.35;
-        float alpha = clamp(0.14 + fresnel * 0.66 + spec * 0.9, 0.0, 0.94);
-        gl_FragColor = vec4(col, alpha);
+      varying vec3 vNormal, vViewPos, vFilm;
+      void main(){
+        vec3 N=normalize(vNormal), V=normalize(vViewPos);
+        vec3 film=normalize(vFilm);
+        float grazing=1.-clamp(dot(N,V),0.,1.);
+        float fresnel=pow(grazing,2.25);
+        // World reflection stays put while thickness ripples turn with the
+        // rolling shell. Analytic sky refraction: no framebuffer or second pass.
+        vec3 ray=refract(-V,N,1./1.33);
+        vec3 mirror=reflect(-V,N);
+        float thickness=1.+.09*sin(4.*film.y+2.*film.x+uTime*.82)+.06*film.z;
+        vec3 sheen=.5+.5*cos(vec3(18.8,22.,25.3)*thickness*dot(-N,ray)+vec3(0.,1.3,3.1));
+        vec3 sky=mix(vec3(.35,.78,.84),vec3(1.,.81,.55),smoothstep(-.18,.33,ray.y));
+        float arc=1.-smoothstep(.005,.048,abs(mirror.y-.25+.12*mirror.x));
+        float glint=pow(max(0.,dot(mirror,normalize(vec3(-.64,.84,-.12)))),30.);
+        float pin=pow(max(0.,dot(mirror,normalize(vec3(-.24,.77,-.56)))),120.);
+        vec3 ink=mix(uColor,sky,.4)*.48+sheen*(.47+fresnel);
+        ink+=vec3(1.65,1.52,1.32)*(glint+pin)+vec3(.56,.8,1.)*arc*grazing;
+        float alpha=.028+.2*grazing+.55*fresnel+glint+pin+.34*arc*grazing;
+        gl_FragColor=vec4(ink,min(.94,alpha));
       }
     `,
   });
 }
 
+// Both outer filaments and the fine central tracer use the original 24-point
+// trajectory. Separate colour bands *across* its width, not extra ribbon meshes.
 export function createRainbowRibbon(segments = 24) {
-  const vertCount = segments * 2;
-  const positions = new Float32Array(vertCount * 3);
-  const colors = new Float32Array(vertCount * 3);
-  const indices = [];
-  const palette = [
-    new THREE.Color(0xff7eb6),
-    new THREE.Color(0xffe066),
-    new THREE.Color(0x6ef2a9),
-    new THREE.Color(0x52e5ff),
-    new THREE.Color(0xc084fc),
-  ];
-  for (let i = 0; i < segments; i++) {
-    const t = i / (segments - 1);
-    const c = palette[Math.min(palette.length - 1, Math.floor(t * (palette.length - 0.01)))];
-    const fade = 1 - t;
-    for (let s = 0; s < 2; s++) {
-      const vi = (i * 2 + s) * 3;
-      colors[vi] = c.r * (0.75 + 0.25 * fade);
-      colors[vi + 1] = c.g * (0.75 + 0.25 * fade);
-      colors[vi + 2] = c.b * (0.75 + 0.25 * fade);
-    }
-    if (i < segments - 1) {
-      const a = i * 2;
-      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geo.setIndex(indices);
-  return {
-    mesh: new THREE.Mesh(
-      geo,
-      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
-    ),
-    segments,
-  };
+  const geo = new THREE.PlaneGeometry(1,1,1,segments-1);
+  geo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+  const mat = new THREE.ShaderMaterial({
+    transparent:true,side:THREE.DoubleSide,forceSinglePass:true,depthWrite:false,
+    uniforms:{uSpeed:{value:0}},
+    vertexShader:`
+      varying vec2 ribbon;
+      void main(){
+        ribbon=uv;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }
+    `,
+    fragmentShader:`
+      uniform float uSpeed;
+      varying vec2 ribbon;
+      void main(){
+        float x=ribbon.x*2.-1., tail=1.-ribbon.y;
+        float s=smoothstep(.08,1.,uSpeed);
+        float line=1.-smoothstep(.015,.075,abs(abs(x)-(.75+.065*sin(13.*tail+5.*s))));
+        float core=1.-smoothstep(.018,.17,abs(x));
+        float veil=1.-smoothstep(.12,.92,abs(x));
+        vec3 colour=.65+.39*cos(3.*x+tail*4.+vec3(0.,2.1,4.2));
+        float fade=(1.-smoothstep(.03+.16*s,.48+.52*s,tail))*(.26+.74*s);
+        gl_FragColor=vec4(colour+vec3(.58*line+.3*core),fade*(.68*line+.35*core+.32*veil));
+      }
+    `,
+  });
+  const mesh=new THREE.Mesh(geo,mat);
+  mesh.frustumCulled=false;
+  return {mesh,segments};
 }
 
 // Build Refined Cel-Shaded Kitten with Hand-Painted Anime Face + External GLB Mount Hook!
@@ -398,24 +424,8 @@ export function createKittyBall(catDef) {
   const root = new THREE.Group();
 
   const bubbleMat = createBubbleMaterial(catDef.bubbleColor);
-  const bubbleMesh = castRec(new THREE.Mesh(new THREE.SphereGeometry(0.62, 28, 24), bubbleMat), true, false);
+  const bubbleMesh = castRec(new THREE.Mesh(new THREE.SphereGeometry(0.62, 44, 32), bubbleMat), true, false);
   root.add(bubbleMesh);
-
-  const band = new THREE.Mesh(
-    new THREE.TorusGeometry(0.58, 0.018, 8, 28),
-    new THREE.MeshBasicMaterial({ color: catDef.trailColor || 0xffffff, transparent: true, opacity: 0.55 })
-  );
-  band.rotation.x = Math.PI / 2;
-  bubbleMesh.add(band);
-
-  // Distinctive Magic Halo Ring inside the bubble (unique color per cat rarity!)
-  const auraRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.42, 0.016, 8, 24),
-    new THREE.MeshBasicMaterial({ color: catDef.bubbleColor, transparent: true, opacity: 0.72 })
-  );
-  auraRing.rotation.x = Math.PI / 2;
-  auraRing.position.y = -0.26;
-  root.add(auraRing);
 
   // Inner Kitty Container (supports swapping in an external .glb 3D model via rig.mountExternalModel!)
   const kitty = new THREE.Group();
@@ -721,6 +731,7 @@ export function createKittyBall(catDef) {
   // A delayed GLB can replace an already rendered fallback. Keep its private
   // resources in the rig's disposal set even after kitty/accGroup.clear().
   const fallback = collectResources([kitty, accGroup]);
+  for (const resource of fallback) if (resource.isMeshToonMaterial) illustrateFur(resource);
   let hasExternal = false, released = false;
   function dispose(templates) {
     if (released) return;
@@ -775,12 +786,12 @@ export function createKittyBall(catDef) {
           obj.material = obj.material.clone();
           patchedMats.add(obj.material);
           if (obj.material.isMeshStandardMaterial) {
-            obj.material.roughness = 0.65;
+            obj.material.roughness = 0.82;
             obj.material.metalness = 0.04;
             if (tintMix > 0) {
               obj.material.color.lerp(tintCol, tintMix);
               obj.material.emissive.copy(auraCol);
-              obj.material.emissiveIntensity = 0.14;
+              obj.material.emissiveIntensity = 0.075;
             }
           }
           // Only attach procedural vertex-shader stride to static (non-skinned) meshes; rigged SkinnedMeshes use real Blender bones!
@@ -829,6 +840,7 @@ export function createKittyBall(catDef) {
             };
             obj.material.customProgramCacheKey = () => "meow_vertex_run_v1";
           }
+          if (obj.material.isMeshStandardMaterial) illustrateFur(obj.material);
           obj.material.needsUpdate = true;
         }
       }
