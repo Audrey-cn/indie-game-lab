@@ -351,6 +351,8 @@ export const SAFE_BOX_PRICES = [0, 0, 35000, 95000];
 export const DEFAULT_SAVE = {
   coins: 0,
   goldCores: 0,
+  totalGoldCores: 0,
+  lastReturn: null,
   totalExtracted: 0,
   totalKills: 0,
   bestRunValue: 0,

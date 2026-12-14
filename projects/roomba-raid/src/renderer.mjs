@@ -5,6 +5,7 @@ import { bookShake, createBookMotion, intakePoint, pawContactTime } from "./book
 // sticky milk-tea debuff puddles, chasing Cat Paw, Pooper & Slime enemies, 11 Skin Variants.
 
 import { LOOT_ITEMS, SKINS } from "./config.mjs";
+import { drawNightLight, drawNightSolid, nightCover } from "./night-rooms.mjs";
 import { ROOM } from "./room-layout.mjs";
 import { SPRITES } from "./sprites.mjs";
 import {
@@ -159,6 +160,9 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
   // 4. Pure Visual Solid Cover Furniture (NO text!)
   drawSolidFurniture(ctx, state.layout, roomTime, view.furniture, onPage);
   if (table) drawCoffeeUnderlay(ctx, table);
+  if (!living) for (const hz of state.layout.hiddenZones) {
+    if (onPage(hz.x + hz.w / 2, hz.y + hz.h / 2, Math.max(hz.w, hz.h) / 2 + 80)) drawCoffeeUnderlay(ctx, hz);
+  }
 
   // 4b. Boss Key Target Facility Glow (when carrying a Boss Key!)
   if (state.hasKey && state.keyTarget && !state.keyTarget.opened) {
@@ -172,14 +176,14 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
 
   // 6. Charging Dock Extraction Pad
   if (state.dock.active) {
-    drawChargingDock(ctx, state.dock, roomTime, living);
+    drawChargingDock(ctx, state.dock, roomTime);
   }
 
   // 7. Native Furniture Search Seams
   for (const spot of state.nativeSpots) {
     if (spot === tableSpot || spot.searched) continue;
-    if (living && spot.tier === "blue") drawLivingSeam(ctx, player, spot, roomTime);
-    else drawNativeSpot(ctx, spot, roomTime);
+    if (spot.tier === "blue") drawLivingSeam(ctx, player, spot, roomTime);
+    else if (living) drawNativeSpot(ctx, spot, roomTime);
   }
 
   // 8. Destructible Living Room Props
@@ -384,7 +388,7 @@ export function renderGame(ctx, state, vw, vh, { reducedMotion = false, frameDt 
   drawPlayer(ctx, player, state, view.seconds, view.pose, reducedMotion);
 
   // 18. Pure Visual Overhead Duckable Furniture (Tables, Desks, King Bed — NO text, fade on duck!)
-  drawHiddenZoneTops(ctx, state, table, tableSpot, roomTime, reducedMotion);
+  drawHiddenZoneTops(ctx, state, table, tableSpot, roomTime, reducedMotion, view.furniture, onPage);
 
   // 19. Chasing Cat Paw Telegraph & Overhead Tabby Paw Slam
   for (const paw of state.catPaws) {
@@ -679,7 +683,7 @@ function drawApartmentFloor(ctx, layout) {
     }
     ctx.restore();
   }
-
+  if (mapId !== "living") drawNightLight(ctx, layout);
 }
 
 // Mask light spill on the partition, not the other way around.
@@ -807,7 +811,7 @@ function drawSolidFurniture(ctx, layout, time, cache, onPage) {
   for (const ob of layout.obstacles) {
     if (!onPage(ob.x + ob.w / 2, ob.y + ob.h / 2, Math.max(ob.w, ob.h) / 2 + 128)) continue;
     if (!living && ob.kind === "tv") drawTVSpill(ctx, ob, time);
-    const pad = living && (ob.kind === "sofa" || ob.kind === "tv") ? 72 : 36;
+    const pad = ob.kind === "sofa" || ob.kind === "tv" ? 72 : 36;
     const left = ob.x - pad, top = ob.y - pad;
     const w = ob.w + 2 * pad, h = ob.h + 2 * pad;
     let plate = cache.get(ob);
@@ -819,11 +823,14 @@ function drawSolidFurniture(ctx, layout, time, cache, onPage) {
       const g = plate.getContext("2d");
       g.scale(plate.width / w, plate.height / h);
       g.translate(-left, -top);
-      if (!living || !drawLivingSolid(g, ob, null)) drawSolidPlate(g, ob);
+      if (!drawLivingSolid(g, ob, null)) {
+        if (living) drawSolidPlate(g, ob);
+        else drawNightSolid(g, ob, layout.mapId);
+      }
       cache.set(ob, plate);
     }
     ctx.drawImage(plate, left, top, w, h);
-    if (living) drawLivingGlow(ctx, ob, time);
+    drawLivingGlow(ctx, ob, time);
   }
 }
 
@@ -1030,9 +1037,17 @@ function drawSolidPlate(ctx, ob) {
 
 // PURE VISUAL OVERHEAD DUCKABLE FURNITURE — ZERO TEXT! Fades smoothly when Roomba enters!
 const coverAlpha = new WeakMap();
-function drawHiddenZoneTops(ctx, state, table, tableSpot, time, reducedMotion) {
+function drawHiddenZoneTops(ctx, state, table, tableSpot, time, reducedMotion, cache, onPage) {
   const p = state.player;
   for (const hz of state.layout.hiddenZones) {
+    if (state.layout.mapId !== "living") {
+      const x = hz.x + hz.w / 2, y = hz.y + hz.h / 2;
+      if (onPage(x, y, Math.max(hz.w, hz.h) / 2 + 80)) {
+        const spot = state.nativeSpots.find(s => s.x === x && s.y === y);
+        drawCoffeeCover(ctx, hz, p, spot, time, nightCover(cache, hz, state.layout.mapId));
+      }
+      continue;
+    }
     if (hz === table) {
       drawCoffeeCover(ctx, table, p, tableSpot, time);
       continue;
@@ -1335,30 +1350,10 @@ function drawMysteryCrate(ctx, crate, time) {
   ctx.restore();
 }
 
-function drawChargingDock(ctx, dock, time, living) {
-  if (living) drawDockPlate(ctx, dock, time);
+function drawChargingDock(ctx, dock, time) {
+  drawDockPlate(ctx, dock, time);
   ctx.save();
   ctx.translate(dock.x, dock.y);
-  if (!living) {
-    const pulse = 0.5 + 0.5 * Math.sin(time * 8);
-    const grad = ctx.createRadialGradient(0, 0, 12, 0, 0, dock.radius * 1.6);
-    grad.addColorStop(0, "rgba(57, 255, 136, 0.65)");
-    grad.addColorStop(0.65, "rgba(57, 255, 136, 0.2)");
-    grad.addColorStop(1, "rgba(57, 255, 136, 0)");
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, dock.radius * 1.6, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#112b28";
-    ctx.strokeStyle = "#39ff88";
-    ctx.lineWidth = 4.5 + pulse * 2.5;
-    ctx.beginPath();
-    ctx.arc(0, 0, dock.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  }
-
   if (dock.progress > 0) {
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 8;
@@ -1963,105 +1958,4 @@ function drawOffscreenIndicators(ctx, state, vw, vh) {
     ctx.fillText(t.label, 0, 1);
     ctx.restore();
   }
-}
-
-export function renderReceiptPoster({ extracted, value, cleanPct, stars, wave, kills, lootNames, modeLabel, streak, rescuedGhost }) {
-  const c = document.createElement("canvas");
-  c.width = 540;
-  c.height = 720;
-  const ctx = c.getContext("2d");
-
-  ctx.fillStyle = "#121327";
-  ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = "#faf6ee";
-  roundRect(ctx, 36, 36, 468, 648, 18);
-  ctx.fill();
-
-  ctx.fillStyle = extracted ? "#16a34a" : "#e11d48";
-  roundRect(ctx, 36, 36, 468, 108, 18);
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.textAlign = "center";
-  ctx.font = '900 32px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-  ctx.fillText(extracted ? "✅ 客厅安全撤离 · 摸金小票" : "💥 贪心翻车 · 遗产讣告", 270, 88);
-  ctx.font = '700 15px sans-serif';
-  ctx.fillText(`半夜扫地机 ROOMBA RAID · ${"★".repeat(stars)}${"☆".repeat(3 - stars)} · ${modeLabel}`, 270, 122);
-
-  ctx.fillStyle = "#181826";
-  ctx.font = '700 18px sans-serif';
-  ctx.fillText(extracted ? "本局安全带出总估值" : "本局爆光痛失估值（已保底安全箱）", 270, 188);
-  ctx.fillStyle = extracted ? "#d97706" : "#e11d48";
-  ctx.font = '900 58px -apple-system, BlinkMacSystemFont, sans-serif';
-  ctx.fillText(`¥${Math.round(value).toLocaleString()}`, 270, 248);
-
-  ctx.strokeStyle = "#cbd5e1";
-  ctx.setLineDash([8, 6]);
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(64, 286);
-  ctx.lineTo(476, 286);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.textAlign = "left";
-  ctx.font = '700 19px sans-serif';
-  [
-    ["全屋探索清扫度", `${cleanPct}% (${stars}星)`],
-    ["坚持波次 / 击杀", `第 ${wave} 波 · ${kills} 只`],
-    ["连续撤离连胜", `${streak} 连胜`],
-  ].forEach(([k, v], i) => {
-    const y = 330 + i * 38;
-    ctx.fillStyle = "#64748b";
-    ctx.fillText(k, 72, y);
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#0f172a";
-    ctx.fillText(v, 468, y);
-    ctx.textAlign = "left";
-  });
-
-  ctx.fillStyle = "#0f172a";
-  ctx.font = '800 18px sans-serif';
-  ctx.fillText("摸出大金清单：", 72, 462);
-  ctx.font = '700 16px sans-serif';
-  ctx.fillStyle = "#b45309";
-  (lootNames.length ? lootNames.slice(0, 4) : ["（仅吸到散装硬币）"]).forEach((name, i) => {
-    ctx.fillText(`• ${name}`, 80, 496 + i * 28);
-  });
-
-  if (rescuedGhost) {
-    ctx.fillStyle = "#9333ea";
-    ctx.font = '800 16px sans-serif';
-    ctx.fillText(`📦 顺手舔走群友 @${rescuedGhost} 的遗产！`, 72, 622);
-  }
-
-  // Draw a crisp deterministic QR-code block in bottom-right of the share poster!
-  const qx = 368, qy = 548, qs = 104;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(qx - 6, qy - 6, qs + 12, qs + 12);
-  ctx.strokeStyle = "#141126";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(qx - 6, qy - 6, qs + 12, qs + 12);
-  const cells = 13;
-  const cw = qs / cells;
-  let hash = (Math.round(value) ^ (kills * 31) ^ (cleanPct * 97)) >>> 0;
-  ctx.fillStyle = "#141126";
-  for (let r = 0; r < cells; r++) {
-    for (let col = 0; col < cells; col++) {
-      const corner = (r < 3 && col < 3) || (r < 3 && col >= cells - 3) || (r >= cells - 3 && col < 3);
-      hash = (Math.imul(hash ^ (r * 17 + col * 31), 2654435761) >>> 0);
-      if (corner || (hash & 1)) {
-        ctx.fillRect(qx + col * cw, qy + r * cw, cw - 0.4, cw - 0.4);
-      }
-    }
-  }
-
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#475569";
-  ctx.font = '800 14px sans-serif';
-  ctx.fillText("扫码 / 点链接挑战同图客厅", 72, 600);
-  ctx.fillStyle = "#0f172a";
-  ctx.font = '700 12px sans-serif';
-  ctx.fillText("已自动复制带遗产坐标的挑战链接", 72, 624);
-
-  return c.toDataURL("image/png");
 }

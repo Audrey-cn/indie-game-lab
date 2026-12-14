@@ -1,8 +1,7 @@
 // Midnight Apartment • 2D illustration plates, in world units. Each stamp has
 // one fixed-size backing surface for every run, seed, viewport and device DPR.
 // The render pass owns the bitmaps, never the room's RNG, progress or geometry.
-const INK = "#160f2e";
-const TAU = Math.PI * 2;
+import { INK, TAU, wash, pool, path, box, oval, ring, star } from "./book-ink.mjs";
 
 function bake(w, h, scale, paint) {
   let canvas;
@@ -18,59 +17,6 @@ function bake(w, h, scale, paint) {
     }
     return canvas;
   };
-}
-
-function wash(g, x, y, x2, y2, ...colors) {
-  const gradient = g.createLinearGradient(x, y, x2, y2);
-  colors.forEach((c, i) => gradient.addColorStop(i / (colors.length - 1), c));
-  return gradient;
-}
-
-function pool(g, x, y, rx, ry, color, alpha = 1) {
-  g.save();
-  g.translate(x, y);
-  g.scale(rx, ry);
-  g.globalAlpha *= alpha;
-  const glow = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-  glow.addColorStop(0, color);
-  glow.addColorStop(1, color + "00");
-  g.fillStyle = glow;
-  g.fillRect(-1, -1, 2, 2);
-  g.restore();
-}
-
-function path(g, d, fill, edge, width = 2) {
-  const p = new Path2D(d);
-  if (fill) { g.fillStyle = fill; g.fill(p); }
-  if (edge) { g.lineWidth = width; g.strokeStyle = edge; g.stroke(p); }
-  return p;
-}
-
-function box(g, x, y, w, h, r, fill, edge, width) {
-  return path(g, `M${x+r} ${y}h${w-2*r}q${r} 0 ${r} ${r}v${h-2*r}q0 ${r} -${r} ${r}h-${w-2*r}q-${r} 0 -${r} -${r}v-${h-2*r}q0 -${r} ${r} -${r}Z`, fill, edge, width);
-}
-
-function oval(g, x, y, rx, ry, fill, edge, width = 2) {
-  g.beginPath();
-  g.ellipse(x, y, rx, ry, 0, 0, TAU);
-  if (fill) { g.fillStyle = fill; g.fill(); }
-  if (edge) { g.lineWidth = width; g.strokeStyle = edge; g.stroke(); }
-}
-
-function ring(g, r, color, width, portion = 1) {
-  g.beginPath();
-  g.arc(0, 0, r, -Math.PI / 2, -Math.PI / 2 + TAU * portion);
-  g.strokeStyle = color;
-  g.lineWidth = width;
-  g.stroke();
-}
-
-function star(g, x, y, size, color) {
-  g.save();
-  g.translate(x, y);
-  g.scale(size, size);
-  path(g, "M0 -1.3Q.1 -.1 1 0Q.1 .1 0 1.3Q-.1 .1 -1 0Q-.1 -.1 0 -1.3", color);
-  g.restore();
 }
 
 // The plank joints are staggered; each plank has a slightly different knot
@@ -402,13 +348,13 @@ export function drawCoffeeUnderlay(g, table) {
 // Visual-only mirror of main.mjs' native furniture interaction (<66, NOT
 // the 76-unit mystery-crate range). Decaying progress isn't active search.
 const SEARCH_RADIUS = 66;
-export function drawCoffeeCover(g, table, player, spot, time) {
+export function drawCoffeeCover(g, table, player, spot, time, plate = coffee()) {
   const { x, y, w, h } = table;
   const gap = Math.max(x - player.x, player.x - x - w, y - player.y, player.y - y - h);
   const fade = Math.min(1, Math.max(0, (gap + 4) / (player.r + 18)));
   g.save();
   g.globalAlpha = .14 + .86 * fade * fade * (3 - 2 * fade);
-  g.drawImage(coffee(), x - 5, y - 4, w + 10, h + 6);
+  g.drawImage(plate, x - 5, y - 4, w + 10, h + 6);
   g.restore();
   if (!spot || spot.searched) return;
 
@@ -430,10 +376,11 @@ export function drawCoffeeCover(g, table, player, spot, time) {
 
   g.save();
   g.translate(spot.x, spot.y);
-  if (d < SEARCH_RADIUS + 52 || spot.progress > 0) searchGauge(g, d, spot, "#ffe580");
+  const hint = spot.tier === "red" ? "#ff6581" : "#ffe580";
+  if (d < SEARCH_RADIUS + 52 || spot.progress > 0) searchGauge(g, d, spot, hint);
   if (d > player.r + 24) {
     pool(g, 0, 0, 36, 35, "#ffba3d", .5 + pulse * .22);
-    path(g, "M0 -16L15 0L0 16L-15 0Z", "#6c352b", "#ffdb62", 2.6);
+    path(g, "M0 -16L15 0L0 16L-15 0Z", spot.tier === "red" ? "#951944" : "#6c352b", hint, 2.6);
     path(g, "M-3 -1A5 5 0 1 1 3 -1L4 7H-4Z", "#ffec8f");
   }
   g.restore();

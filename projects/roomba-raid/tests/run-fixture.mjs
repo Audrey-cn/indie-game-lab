@@ -35,6 +35,7 @@ export function enterGame(initial = {}, failWrite = false, seed = 1, host = {}) 
       appendChild(child) { this.children.push(child); },
       getBoundingClientRect: () => ({ left: 5, top: 10, width: 240, height: 240 }),
       getContext: () => host.canvas?.() || context,
+      toDataURL: () => "data:image/png;base64,fixture", select: noop, remove: () => host.removed?.(),
       addEventListener: (name, fn) => { handlers[name] = fn; },
     };
   }
@@ -44,12 +45,12 @@ export function enterGame(initial = {}, failWrite = false, seed = 1, host = {}) 
   }
   let disk = JSON.stringify(initial);
   const sandbox = {
-    structuredClone, URLSearchParams, Image: class {},
+    structuredClone, URL, URLSearchParams, navigator: { clipboard: host.clipboard }, Image: class {},
     Math: Object.assign(Object.create(Math), {random:()=>.88}),
     Path2D: class {}, performance: {now: () => 1000},
     setTimeout: host.setTimeout || noop, clearTimeout: host.clearTimeout || noop, setInterval: noop, clearInterval: noop, requestAnimationFrame: noop,
-    window: { AudioContext: host.AudioContext, location: { search: "?seed=" + seed }, addEventListener: element().addEventListener },
-    document: { addEventListener: element().addEventListener, getElementById: get, createElement: element, querySelector: get, querySelectorAll: () => [] },
+    window: { AudioContext: host.AudioContext, location: { href:"file:///personal/path/index.html#private", search: host.search || "?seed=" + seed }, addEventListener: element().addEventListener },
+    document: { body: element(), execCommand: host.execCommand, addEventListener: element().addEventListener, getElementById: get, createElement: element, querySelector: get, querySelectorAll: () => [] },
     localStorage: {
       getItem: () => disk, setItem(key, value) {
         if (failWrite) throw new Error("quota");

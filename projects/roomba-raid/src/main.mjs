@@ -26,6 +26,7 @@ import {
   advanceRush, departureQuote, draftCards, hasPart, kingSpawn, KING_RADIUS,
   linked, nearRect, refreshRoutes, routeFor, sheltered,
 } from "./night-routes.mjs";
+import { grantCores, NOTES, renderHall, returnKeepsakes } from "./lost-found.mjs";
 import { LOOT_ART, MAP_BACKDROPS } from "./art-assets.mjs";
 import { sfx } from "./audio.mjs";
 import {
@@ -48,7 +49,8 @@ import {
   pointHitsObstacle,
   ROOM,
 } from "./room-layout.mjs";
-import { cleanDustAt, createDustLayer, renderGame, renderReceiptPoster, smearPoopAt } from "./renderer.mjs";
+import { cleanDustAt, createDustLayer, renderGame, smearPoopAt } from "./renderer.mjs";
+import { renderReceiptPoster } from "./receipt.mjs";
 import { POSTERS, SPRITE_URLS } from "./sprites.mjs";
 
 const canvas = document.getElementById("game-canvas");
@@ -125,6 +127,7 @@ const screenLevelUp = document.getElementById("screen-levelup");
 const screenResult = document.getElementById("screen-result");
 const rewardPopup = document.getElementById("reward-popup");
 const shareModal = document.getElementById("share-modal");
+let receiptRequest = 0;
 
 let toastTimer = null;
 function showToast(msg, style = "") {
@@ -160,7 +163,7 @@ function isMapUnlocked(map) {
   if (!map.unlockReq) return true;
   if (map.unlockReq.type === "stars") return (save.bestStars || 0) >= map.unlockReq.count;
   if (map.unlockReq.type === "kills") return (save.totalKills || 0) >= map.unlockReq.count;
-  if (map.unlockReq.type === "cores") return (save.goldCores || 0) >= map.unlockReq.count || (save.bestStars || 0) >= 3;
+  if (map.unlockReq.type === "cores") return save.totalGoldCores >= map.unlockReq.count || (save.bestStars || 0) >= 3;
   if (map.unlockReq.type === "cat_secret") {
     const wearingCat = save.equippedSkin === "cat" || save.equippedSkin === "hidden_catgod" || save.equippedAcc === "catears";
     return wearingCat || (save.museum.catcan || 0) >= 2;
@@ -207,6 +210,7 @@ function getEquippedSkin() {
 }
 
 function refreshLobby() {
+  renderHall(save);
   document.getElementById("top-coins").textContent = `💰 ¥${Math.round(save.coins).toLocaleString()}`;
   document.getElementById("top-cores").textContent = `💎 ${save.goldCores || 0}`;
   document.getElementById("top-streak").textContent = `🔥 ${save.extractStreak}连撤`;
@@ -245,7 +249,8 @@ function refreshLobby() {
     `;
     card.onclick = () => {
       if (!unlocked) {
-        const prog = m.unlockReq.type === "kills" ? `（当前 ${save.totalKills || 0}/${m.unlockReq.count}）` : "";
+        const prog = m.unlockReq.type === "kills" ? `（当前 ${save.totalKills || 0}/${m.unlockReq.count}）`
+          : m.unlockReq.type === "cores" ? `（累计 ${save.totalGoldCores}/${m.unlockReq.count}）` : "";
         showToast(`🔒 ${m.unlockReq.label}${prog}`, "pink");
         return;
       }
@@ -539,7 +544,7 @@ function renderCodex() {
     }
     for (const item of LOOT_ITEMS) {
       const count = save.museum[item.id] || 0;
-      const icoKey = item.id === "catcan" || item.id === "duck" ? "catcan" : item.id === "cash" ? "cash" : item.id === "ring" ? "ring" : "crate";
+      const icoKey = item.id;
       const row = document.createElement("div");
       row.className = "codex-row";
       row.innerHTML = `
@@ -547,6 +552,7 @@ function renderCodex() {
         <div class="codex-meta">
           <div class="codex-name" style="color:${count > 0 ? item.color : "var(--muted)"}">${count > 0 ? item.name : "？？？未发现大金"}</div>
           <div class="codex-desc">基础估值 ¥${item.value.toLocaleString()} · 累计带回 ${count} 件</div>
+          ${count ? '<div class="note-line">“' + NOTES[item.id] + '”</div>' : ""}
         </div>
       `;
       list.appendChild(row);
@@ -1784,11 +1790,9 @@ function finishRun(extracted, declineRevive = false) {
   if (!preview) {
     settledRunId = runId;
     save.extractStreak = streak;
-    for (const item of extracted ? state.bagLoot : safeItems) {
-      if (!item.isGhost && !item.isKey) save.museum[item.lootId] = (save.museum[item.lootId] || 0) + 1;
-    }
+    returnKeepsakes(save, extracted ? state.bagLoot : safeItems);
     save.coins += earned;
-    save.goldCores += state.coresEarned;
+    grantCores(save, state.coresEarned);
     save.totalExtracted += earned;
     save.totalKills += state.kills;
     save.runsPlayed += 1;
@@ -1805,7 +1809,7 @@ function finishRun(extracted, declineRevive = false) {
   const quipEl = document.getElementById("res-quip");
   quipEl.className = `death-quip ${extracted ? "win" : ""}`;
   quipEl.textContent = extracted
-    ? (stars === 3 ? "🏆 三星完美扫光！猫主子当场气晕！" : "😎 戴上墨镜安全跑路，主人明天找耳机找疯！")
+    ? (stars === 3 ? "🏆 三星完美扫光！猫主子当场气晕！" : "充电桩亮着，天快亮了。今晚，辛苦啦。")
     : (DEATH_QUIPS[state.lastHitSource] || DEATH_QUIPS.default);
 
   document.getElementById("btn-res-lobby").textContent = preview ? "放弃复活并结算" : "返回大厅";
@@ -1835,7 +1839,7 @@ function finishRun(extracted, declineRevive = false) {
           writeSave(save);
           openUnboxingReveal({ artKey: "crate", sub: "★ 1星宝箱开启", title: "大金探测器 ×1", valueText: "下局自动生效", desc: "下局开场自动在客厅额外刷出 1 个超级金箱！" });
         } else if (i === 2) {
-          save.goldCores = (save.goldCores || 0) + 1;
+          grantCores(save, 1);
           writeSave(save);
           openUnboxingReveal({ artKey: "core", sub: "★★ 2星金核箱开启", title: "稀缺金核 ×1", valueText: "+💎 1", desc: "可用于车库解锁高阶机身与 T3 传奇天赋！" });
         } else {
@@ -1846,7 +1850,7 @@ function finishRun(extracted, declineRevive = false) {
             writeSave(save);
             openUnboxingReveal({ artKey: "skin", sub: "★★★ 3星珍稀箱开启", title: `限定机身【${pick.name}】`, valueText: "NEW 解锁！", desc: `专属技：${pick.skillName} · 已存入剪影车库！` });
           } else {
-            save.goldCores = (save.goldCores || 0) + 2;
+            grantCores(save, 2);
             writeSave(save);
             openUnboxingReveal({ artKey: "core", sub: "★★★ 3星珍稀箱开启", title: "双倍稀缺金核 ×2", valueText: "+💎 2", desc: "全常规机身已集齐，折算双倍稀缺金核！" });
           }
@@ -1903,33 +1907,44 @@ function finishRun(extracted, declineRevive = false) {
     actRow.classList.add("single");
   }
 
-  // Unified Top-Right ↗ Share Button: Auto-copies Challenge URL + Opens QR Share Poster Modal!
+  // Keep the receipt visible and the URL selectable even while permission is pending.
   const topLoot = [...state.bagLoot].sort((a, b) => b.value - a.value)[0];
   document.getElementById("btn-res-share-poster").onclick = async () => {
+    if (preview || state.runId !== runId || screenResult.hidden) return;
+    const request = ++receiptRequest;
     const shareUrl = buildChallengeUrl({
-      seed: state.mode === "daily" ? state.seedStr : getTodaySeedString(),
+      seed: state.seedStr, mapId: state.mapDef.id,
       owner: save.playerName,
       value: Math.max(8800, topLoot ? topLoot.value : totalVal),
       lootId: topLoot ? topLoot.lootId : "catcan",
     });
+    const value = extracted ? (state.doubledOnce ? earned * 2 : earned) : Math.max(0, totalVal - safeVal);
     const text = extracted
-      ? `我在《半夜扫地机》探索 ${pct}%（${stars}星）带走 ¥${earned.toLocaleString()}！敢来挑战吗？ ${shareUrl}`
-      : `我在《半夜扫地机》翻车了（${DEATH_QUIPS[state.lastHitSource] || ""}）痛失 ¥${totalVal.toLocaleString()}！快来捡遗产： ${shareUrl}`;
-    await copyToClipboard(text);
+      ? `我在《半夜扫地机》探索 ${pct}%（${stars}星）带走 ¥${value.toLocaleString()}！敢来挑战吗？ ${shareUrl}`
+      : `我在《半夜扫地机》翻车了（${DEATH_QUIPS[state.lastHitSource] || ""}）痛失 ¥${value.toLocaleString()}！快来捡遗产： ${shareUrl}`;
+    const status = document.getElementById("share-status");
+    const link = document.getElementById("share-link");
+    status.textContent = "正在复制，也可以手动复制下方链接";
+    link.value = shareUrl;
+    link.hidden = false;
+    const copying = copyToClipboard(text);
     const dataUrl = renderReceiptPoster({
-      extracted,
-      value: extracted ? (state.doubledOnce ? earned * 2 : earned) : totalVal,
+      extracted, value,
       cleanPct: pct,
       stars,
       wave: state.wave,
       kills: state.kills,
       lootNames: state.bagLoot.map((l) => `${l.short} (¥${l.value.toLocaleString()})`),
-      modeLabel: state.mode === "daily" ? `今日同图榜 #${state.seedStr}` : "豪宅摸金",
+      modeLabel: state.mapDef.name + " · " + (state.mode === "daily" ? "同图" : "随机") + " #" + state.seedStr,
       streak: save.extractStreak,
       rescuedGhost: state.rescuedGhost,
     });
     document.getElementById("receipt-img").src = dataUrl;
     shareModal.hidden = false;
+    const copied = await copying;
+    if (request !== receiptRequest || state.runId !== runId || shareModal.hidden) return;
+    link.hidden = copied;
+    status.textContent = copied ? "战报和挑战链接已复制" : "未能自动复制，请手动复制下方链接";
   };
 
   screenResult.hidden = false;
@@ -2777,7 +2792,9 @@ document.getElementById("btn-rw-ok").onclick = closeUnboxing;
 rewardPopup.onclick = (e) => {
   if (e.target === rewardPopup) closeUnboxing();
 };
+document.getElementById("share-link").onclick = e => e.currentTarget.select();
 document.getElementById("btn-share-close").onclick = () => {
+  receiptRequest++;
   shareModal.hidden = true;
 };
 
@@ -2832,6 +2849,11 @@ document.getElementById("mode-daily-toggle").onclick = () => {
   refreshLobby();
 };
 document.getElementById("btn-play").onclick = startRun;
+document.getElementById("hall-note").onclick = () => {
+  currentNav = "codex";
+  currentCodexTab = "museum";
+  refreshLobby();
+};
 document.getElementById("btn-quick-garage").onclick = () => {
   currentNav = "garage";
   refreshLobby();
@@ -2889,5 +2911,10 @@ function loop(ts) {
   requestAnimationFrame(loop);
 }
 
+// A shared layout uses both seed and map. Never bypass the recipient's unlock gate.
+if (urlCtx.seed && urlCtx.map) {
+  if (isMapUnlocked(urlCtx.map)) save.selectedMap = urlCtx.map.id;
+  else showToast(urlCtx.map.name + " 尚未解锁，先试试已有房间吧。");
+}
 refreshLobby();
 requestAnimationFrame(loop);

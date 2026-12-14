@@ -3,6 +3,7 @@
 // makes porting to WeChat Mini Games a single-file swap.
 
 import { BOOSTERS, MAPS, SKINS, ACCESSORIES, TALENT_STYLES } from "./config.mjs";
+import { restoreHall } from "./lost-found.mjs";
 
 const STORAGE_KEY = "roomba_raid_save_v1";
 
@@ -52,6 +53,7 @@ function normalizeSave(defaultState, raw) {
       }
     }
   }
+  restoreHall(result, raw);
   return result;
 }
 
@@ -119,14 +121,16 @@ export function parseUrlContext() {
       lootId: lootId || "catcan",
     };
   }
-  return { seed, ghostDrop };
+  const map = MAPS.find(m => m.id === params.get("map"));
+  return { seed, ghostDrop, map };
 }
 
-export function buildChallengeUrl({ seed, owner, value, lootId }) {
+export function buildChallengeUrl({ seed, owner, value, lootId, mapId }) {
   if (typeof window === "undefined") return "";
-  const url = new URL(window.location.href);
-  url.search = "";
+  // Do not copy a private, unusable file:// path into a shared message.
+  const url = new URL("https://audrey-cn.github.io/indie-game-lab/projects/roomba-raid/");
   if (seed) url.searchParams.set("seed", seed);
+  if (MAPS.some(m => m.id === mapId)) url.searchParams.set("map", mapId);
   if (value > 0) {
     const safeOwner = (owner || "摸金特工").replace(/[:&=?]/g, "").slice(0, 10);
     url.searchParams.set("drop", `${safeOwner}:${Math.round(value)}:${lootId || "catcan"}`);
@@ -143,18 +147,19 @@ export async function copyToClipboard(text) {
   } catch {
     // Fallback below
   }
+  let ta;
   try {
-    const ta = document.createElement("textarea");
+    ta = document.createElement("textarea");
     ta.value = text;
     ta.style.position = "fixed";
     ta.style.opacity = "0";
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand("copy");
-    ta.remove();
-    return true;
+    return document.execCommand("copy") === true;
   } catch {
     return false;
+  } finally {
+    ta?.remove();
   }
 }
 

@@ -826,6 +826,56 @@
     #screen-result .stat-box .v { font:700 clamp(13px,4vw,19px)/1.2 var(--book-mono); }
     #screen-result .stat-box .k { font-size:10px; }
     #screen-result .res-actions-row .gbtn { min-height:44px;border-radius:2px;font-size:13px;padding:7px 4px;box-shadow:none; }
+    /* A scrap pinned by the door, and one narrow walnut shelf. */
+    #hall-note {
+      margin:9px 0 10px; position:relative; display:flex; width:min(285px,100%);
+      align-items:center; text-align:left; gap:8px; padding:9px 9px 7px; cursor:pointer;
+      color:#493441; border:0; border-radius:1px 1px 10px 2px; transform:rotate(-1.35deg);
+      background:linear-gradient(140deg,#fff0c7,#f3d4a1); box-shadow:0 3px 6px #180f2559;
+    }
+    #hall-note[hidden],.memento[hidden] {display:none}
+    #hall-note::before {
+      content:""; position:absolute; inset:-4px auto auto 36%; width:42px; height:11px;
+      transform:rotate(4deg); background:repeating-linear-gradient(45deg,#b66658cc 0 5px,#d88771d9 5px 8px);
+    }
+    #hall-note svg {flex:none; width:34px; height:39px}
+    #hall-note strong {display:block; color:#885243; font:680 10px/1.3 var(--book-serif); letter-spacing:.15em}
+    #note-body,.note-line {font:620 12px/1.5 Kaiti SC,STKaiti,KaiTi,var(--book-serif)}
+    .note-line {margin-top:5px; color:var(--book-paper)}
+    #hall-note:focus-visible {outline:2px solid #ffbf76; outline-offset:2px}
+    #garage-shelf {
+      display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:end; gap:3px;
+      background:linear-gradient(180deg,#1a152912,#4327396b); border-bottom:4px solid #8b5044;
+      box-shadow:0 1px #df9a63,0 5px #311d30; margin:0 0 12px; padding:0 0 3px;
+      text-align:center; font:640 11px/1.55 var(--book-serif); color:#f1c99a;
+    }
+    .niche {height:53px; display:grid; place-items:end center; background:radial-gradient(ellipse 36% 9% at 50% 94%,#0c091e 0%,transparent 100%)}
+    .niche > * {grid-area:1/1; height:100%}
+    .niche span {align-self:center;height:auto;font:500 12px var(--book-mono);color:#cbb2ab}
+    .niche span[hidden] {display:none}
+    .memento svg {width:100%; height:100%; overflow:visible}
+    .memento {width:74px; max-width:100%; color:#33172a; filter:drop-shadow(0 3px 2px #100a1b80)}
+    #shelf-lamp {filter:drop-shadow(0 0 10px #ffad6399)}
+    .house-rules {font:500 11px/1.55 var(--book-serif); color:#d7c6b3;margin:1px 0 12px;text-align:center}
+    .share-fab {background:#463242; border:1px solid #dfbb91; border-radius:50%; color:#ffdfac; box-shadow:none}
+    #share-modal .game-modal {border:1px solid #eac99e63; border-radius:6px; max-height:100%; background:#1d192b}
+    #share-modal .modal-body {padding:12px;}
+    #receipt-img {display:block; width:auto; max-width:100%; max-height:calc(90dvh - 172px); border:0; margin:auto; border-radius:0; user-select:auto; -webkit-touch-callout:default}
+    #share-status {color:var(--book-paper); font:640 13px/1.4 var(--book-serif); margin:7px 0}
+    #share-link {background:#fff1d8; width:100%; border:0; border-radius:3px; padding:7px 9px; font:500 13px/1.5 var(--book-mono); color:#362334;
+      user-select:text; -webkit-user-select:text; -webkit-touch-callout:default; touch-action:pan-x}
+    #share-modal .gbtn {margin-top:10px; font-size:14px; min-height:40px; padding:6px}
+    @media (max-height:590px) {
+      #hall-note {margin-block:2px; padding:4px; width:100%;transform:none}
+      #hall-note strong, #hall-note::before {display:none}
+      #hall-note svg {width:22px; height:25px}
+      #note-body {font-size:11px}
+    }
+    @media (max-height:430px) {
+      #page-home:has(#hall-note:not([hidden])) .logo-badge {display:none}
+      #page-home:has(#hall-note:not([hidden])) .game-logo {margin:0}
+      #page-home:has(#hall-note:not([hidden])) .pilot-pill {margin-top:0!important; min-height:24px}
+    }
     @media (prefers-reduced-motion:reduce) {
       *,*::before,*::after { animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important; }
     }
@@ -917,6 +967,17 @@
               <span class="eq-name" id="home-eq-name">🤖 经典暴富号 · 🌱俏皮呆毛</span>
               <span class="eq-edit">换装</span>
             </button>
+            <button type="button" id="hall-note" title="翻阅失物招领" hidden>
+              <svg viewBox="13 0 48 53" aria-hidden="true">
+              <path d="M37 22v22m-11 2q10-5 22 0v3H26Z" fill="#bf7950" stroke="#562d35" stroke-width="3"/>
+              <path d="M21 29l7-19q9-5 18 0l8 19Q39 35 21 29Z" fill="#ee9053" stroke="#562d35" stroke-width="2.8"/>
+              <path d="M33 11l-4 17m9-17v18m4-18 4 17M50 32v7" stroke="#ffe9a9" stroke-width="2.4"/>
+              <ellipse cx="37" cy="30" rx="16" ry="3" fill="#fff6bd" stroke="#89442f" stroke-width="1.7"/>
+              <circle cx="50" cy="40" r="2" fill="#ffce76"/>
+              <path d="m12 20 5 2m1-14 4 4m35-3-4 4m9 7-5 2" stroke="#edba5c" stroke-linecap="round" stroke-width="3"/>
+              </svg>
+              <span><strong>次晨 · 玄关的便条　›</strong><span id="note-body"></span></span>
+            </button>
           </div>
 
           <div class="home-bottom">
@@ -939,6 +1000,58 @@
         <!-- Tab 2: Garage Silhouette Collection Wall + Free-Mix Accessories -->
         <div class="lobby-page" id="page-garage" hidden>
           <div class="sec-head">🔧 剪影车库 &amp; 拟人装扮 <span id="garage-count">1 / 11</span></div>
+          <section id="garage-shelf" aria-label="失物招领 · 车库搁板">
+            <div>
+              <div class="niche">
+                <div class="memento" id="shelf-lamp" hidden>
+                <svg viewBox="0 0 74 53" role="img" aria-label="回家灯">
+              <path d="M37 22v22m-11 2q10-5 22 0v3H26Z" fill="#bf7950" stroke="#562d35" stroke-width="3"/>
+              <path d="M21 29l7-19q9-5 18 0l8 19Q39 35 21 29Z" fill="#ee9053" stroke="#562d35" stroke-width="2.8"/>
+              <path d="M33 11l-4 17m9-17v18m4-18 4 17M50 32v7" stroke="#ffe9a9" stroke-width="2.4"/>
+              <ellipse cx="37" cy="30" rx="16" ry="3" fill="#fff6bd" stroke="#89442f" stroke-width="1.7"/>
+              <circle cx="50" cy="40" r="2" fill="#ffce76"/>
+              <path d="m12 20 5 2m1-14 4 4m35-3-4 4m9 7-5 2" stroke="#edba5c" stroke-linecap="round" stroke-width="3"/>
+                </svg>
+                </div>
+              </div>
+              <span id="lamp-label">第一晚点灯</span>
+            </div>
+            <div>
+              <div class="niche">
+                <span id="progress-sofa">0 / 3</span>
+                <div class="memento" id="shelf-sofa" hidden>
+                <svg viewBox="0 0 74 53" role="img" aria-label="沙发缝三件套 · 猫咪电视" stroke="currentColor" stroke-linejoin="round" stroke-width="2.5">
+                  <path d="m20 2 14 12 18-12M20 45v7m31-7v7" fill="none" stroke="#efad6f"/>
+                  <rect x="6" y="11" width="61" height="37" rx="9" fill="#b36049"/>
+                  <rect x="10" y="14" width="41" height="30" rx="8" fill="#75baba"/>
+                  <path d="M15 37Q12 32 18 20L27 25H34L42 20Q48 34 43 38Q30 45 15 37Z" fill="#f6ca87"/>
+                  <path d="M19 32q3 4 7 0m7 0q3 4 7 0" fill="none" stroke-width="1.7"/>
+                  <circle cx="59" cy="22" r="4.5" fill="#efc17e"/>
+                  <path d="M55 32h8m-8 5h8m-8 5h8" stroke-width="1.6"/>
+                </svg>
+                </div>
+              </div>
+              沙发缝 · 猫咪电视
+            </div>
+            <div>
+              <div class="niche">
+                <span id="progress-rich">0 / 3</span>
+                <div class="memento" id="shelf-rich" hidden>
+                <svg viewBox="0 0 74 53" role="img" aria-label="暴富三件套 · 鸭鸭八音盒" stroke="currentColor" stroke-linejoin="round" stroke-width="2.5">
+                  <path d="M19 16C15 0 48-3 43 19Q54 25 61 16Q65 43 34 41Q14 42 21 24Z" fill="#f6ba42"/>
+                  <path d="M19 13Q13 17 10 14Q8 22 24 23Q26 18 19 13Z" fill="#eb6f47"/>
+                  <circle cx="28" cy="12" r="2.4" fill="currentColor"/>
+                  <path d="M34 26Q39 22 53 26Q43 37 34 31Z" fill="#ffde78" stroke="#ae572d" stroke-width="1.8"/>
+                  <rect x="15" y="39" width="46" height="12" rx="4" fill="#a85450"/>
+                  <path d="M19 43h38" stroke="#f9c279"/>
+                  <path d="M49 11V3l8 2m-7 6q-5-3-5 2t5-2" stroke="#ffecc5" stroke-width="1.6" fill="#ffecc5"/>
+                </svg>
+                </div>
+              </div>
+              暴富 · 鸭鸭八音盒
+            </div>
+          </section>
+          <p class="house-rules">第 2 次连撤 ×1.25，第 3 次起 ×1.5。中断只重算连撤，收藏常留。</p>
           <div class="sub-tabs" style="grid-template-columns:1fr 1fr">
             <button class="stab active" data-gtab="skins">🤖 机身剪影墙</button>
             <button class="stab" data-gtab="acc">🎀 拟人小装饰</button>
@@ -959,7 +1072,7 @@
         <div class="lobby-page" id="page-codex" hidden>
           <div class="sub-tabs">
             <button class="stab active" data-ctab="enemies">👾 怪物图鉴</button>
-            <button class="stab" data-ctab="museum">🏆 大金展柜</button>
+            <button class="stab" data-ctab="museum">失物招领</button>
             <button class="stab" data-ctab="market">🛒 黑市/安全箱</button>
           </div>
           <div class="codex-list" id="codex-list"></div>
@@ -1008,7 +1121,7 @@
           <div id="res-quip" class="death-quip">被猫主子一巴掌拍成二维扫地饼！</div>
           <h2 id="res-title" style="font-size:26px;font-weight:900;text-shadow:0 3px 0 var(--ink)">✅ 安全撤离！</h2>
         </div>
-        <button class="share-fab" id="btn-res-share-poster" title="分享带二维码战绩海报">↗</button>
+        <button class="share-fab" id="btn-res-share-poster" title="分享夜巡收据和挑战链接">↗</button>
       </div>
 
       <div class="res-bottom">
@@ -1047,13 +1160,14 @@
       </div>
     </div>
 
-    <!-- Unified Share Poster + QR Modal (Triggered by Top-Right ↗ Button) -->
+    <!-- Offline keepsake; only the clipboard operation can confirm a copy. -->
     <div class="overlay" id="share-modal" hidden style="z-index:50">
       <div class="game-modal">
         <div class="modal-body">
-          <div style="font-size:11px;font-weight:900;color:var(--cyan);margin-bottom:8px">🔗 挑战链接已自动复制 · 长按保存带二维码海报</div>
-          <img id="receipt-img" alt="带二维码战绩海报">
-          <button class="gbtn gbtn-dark" id="btn-share-close" style="margin-top:10px">关闭</button>
+          <img id="receipt-img" alt="夜巡收据 · 长按或右键保存">
+          <p role="status" id="share-status"></p>
+          <input id="share-link" type="text" readonly aria-label="挑战链接，点按全选后复制" hidden>
+          <button class="gbtn gbtn-play" id="btn-share-close">收好小票</button>
         </div>
       </div>
     </div>
