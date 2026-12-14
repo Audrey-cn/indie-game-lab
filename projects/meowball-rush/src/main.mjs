@@ -13,15 +13,15 @@ import { buildTrackScene, createKittyBall, createRainbowRibbon, getSideWallOpeni
 import { createDirector, updateDirector, cameraRelativeInput, triggerSetpiece, CAMERA_MODES } from './director.mjs';
 import { createCameraOcclusion } from './camera-occlusion.mjs';
 import { createCameraSightline } from './camera-sightline.mjs';
-import { findChuteEntry, captureChute, advanceChute, launchBall, advanceLaunch, updateFairytalePhysics, collideFairytaleCritters, integrateRollingMotion, resolveRollingLanding, resolveHorizontalGuardrail, collideRouteGuardrails, updateSpikePhysics, reconcileBouncyBodies, sampleRollingRouteSurface, isSurfaceInContactWindow, resolveSphereFloorContact } from './course-runtime.mjs';
+import { sampleDrive, cornerRelease, findChuteEntry, captureChute, advanceChute, launchBall, advanceLaunch, updateFairytalePhysics, collideFairytaleCritters, integrateRollingMotion, resolveRollingLanding, resolveHorizontalGuardrail, collideRouteGuardrails, updateSpikePhysics, reconcileBouncyBodies, sampleRollingRouteSurface, isSurfaceInContactWindow, resolveSphereFloorContact } from './course-runtime.mjs';
 import { advancePortal, updatePortalPhysics, dampPortalSteering } from './portal-runtime.mjs';
 import { applyTimePenalty } from './time-runtime.mjs';
 import { animateSpikeTraps } from './spike-traps.mjs';
 import { animateStageV42Landmarks } from './world-landmarks-v42.mjs';
 import { disposeCourseSceneResources } from './v3-worlds.mjs';
 import { generateClearPoster } from "./poster.mjs";
-import { FALL_MESSAGES, findFallZone, beginFallRecovery, advanceFallRecovery } from './fall-feedback.mjs';
-import { createFallEffect, updateFallEffects } from './fall-effects.mjs';
+import { recoveryCue, recoveryInputGain, FALL_MESSAGES, findFallZone, beginFallRecovery, advanceFallRecovery } from './fall-feedback.mjs';
+import { createFallEffect, updateFallEffects, updateLandingPreview } from './fall-effects.mjs';
 import { resetBallToCheckpoint } from './checkpoint-runtime.mjs';
 import { createMagicBurst, updateMagicBursts } from './magic-effects.mjs';
 import { GLB_MODELS } from "./models/manifest.mjs";
@@ -232,6 +232,7 @@ function resize() {
   // Widen FOV cleanly on portrait phones so narrow bridges & swinging hammers stay crystal clear!
   camera.fov = isPortrait ? 54 : 42;
   camera.updateProjectionMatrix();
+  if (state?.phase === "paused") composer.render(); // canvas resize invalidates the frozen frame
 }
 
 // ===== GAME STATE =====
@@ -360,6 +361,7 @@ function syncLobbyShowcase(cat) {
   }
   if (lobbyShowcaseRig) {
     scene.remove(lobbyShowcaseRig.root);
+    lobbyShowcaseRig.dispose(loadedGlbCache);
     lobbyShowcaseRig = null;
   }
   lobbyShowcaseCatId = cat.id;
@@ -579,12 +581,15 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
   if (state?.magicBursts) updateMagicBursts(state.magicBursts, 2);
   cameraOcclusion?.dispose();
   cameraSightline?.reset();
-  disposeCourseSceneResources(dynamicMeshes);
-  if (trackRoot) scene.remove(trackRoot);
+  if (trackRoot) {
+    scene.remove(trackRoot);
+    disposeCourseSceneResources(dynamicMeshes, trackRoot, loadedGlbCache);
+  }
   if (lobbyShowcaseRig) lobbyShowcaseRig.root.visible = false;
   if (kittyRig) {
     scene.remove(kittyRig.root);
     scene.remove(kittyRig.shadow);
+    kittyRig.dispose(loadedGlbCache);
   }
   // createRainbowRibbon owns both resources. Do not traverse cached GLB clones.
   if (trailMesh) {
@@ -595,6 +600,7 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
   }
 
   scene.background = new THREE.Color(track.skyTop);
+  lastTs = null;
   // Crisp sunlit visibility on Track 1 (pushed fog far back so the whole Sky Garden is crystal clear!)
   scene.fog = trackIndex === 0
     ? new THREE.Fog(track.fogColor, 64, 185)
@@ -871,6 +877,7 @@ function triggerBubblePop(reason = "💥 砰！猫球破啦！") {
   if (b.popTimer > 0) return;
   state.pops += 1;
   deductStageTime(8, 'fall');
+  b.turnEntry = null; b.cornerFlash = 0;
   b.popTimer = 1.65;
   b.dizzyTimer = 0;
   b.vx *= 0.2;
@@ -1007,29 +1014,47 @@ function finishStage(cleared) {
 }
 
 // ===== MAIN PHYSICS & ANIMATION LOOP =====
-let lastTs = 0;
+let lastTs = null;
 function tick(ts) {
-  const dt = Math.min(0.04, (ts - lastTs) / 1000 || 0.016);
+  const delta = lastTs == null ? 0 : Math.max(0, (ts - lastTs) / 1000);
   lastTs = ts;
-
-  if (state && state.phase === "playing") {
-    state.elapsed += dt;
-    state.timeLeft = Math.max(0, state.timeLeft - dt);
-    if (state.timeLeft <= 10 && Math.ceil(state.timeLeft) < state.urgentLastSec) {
-      state.urgentLastSec = Math.ceil(state.timeLeft);
-      sfx.playUrgentTick();
+  if (state?.phase === 'paused') {
+    frameId = requestAnimationFrame(tick);
+    return;
+  }
+  const dt = Math.min(.04, delta);
+  if (state?.phase === "playing") {
+    // Run controls, motion and camera yaw on one clock, drawing only once.
+    // Bound catch-up work without awarding free time after a slow frame.
+    const step = 1 / 120;
+    const end = state.elapsed + delta;
+    let pending = (state.remainder || 0) + delta;
+    const skipped = Math.max(0, pending - .2);
+    pending -= skipped;
+    state.elapsed = end - pending;
+    state.timeLeft = Math.max(0, state.timeLeft - skipped);
+    while (pending + 1e-10 >= step && state.phase === 'playing') {
+      state.elapsed += step;
+      pending -= step;
+      state.timeLeft = Math.max(0, state.timeLeft - step);
+      if (state.timeLeft <= 0) { finishStage(false); break; }
+      updatePhysics(step);
+      if (state.director) stepDirector(step);
     }
-    if (state.timeLeft <= 0) {
-      finishStage(false);
-    } else {
-      updatePhysics(dt);
+    if (state.phase === 'playing') {
+      state.remainder = Math.max(0, pending);
+      state.elapsed = end;
+      if (state.timeLeft <= 10 && Math.ceil(state.timeLeft) < state.urgentLastSec) {
+        state.urgentLastSec = Math.ceil(state.timeLeft);
+        sfx.playUrgentTick();
+      }
     }
     updateVisuals(dt);
     syncHud();
   } else if (trackRoot) {
     // Live 3D Lobby & Cat Wardrobe Showcase Turntable!
     const tSec = ts * 0.001;
-    if (state?.phase !== 'paused') animateStageV42Landmarks(dynamicMeshes, tSec, dt);
+    animateStageV42Landmarks(dynamicMeshes, tSec, dt);
     if (lobbyShowcaseRig && !lobbyScreen.hidden) {
       lobbyShowcaseRig.root.visible = true;
       lobbyShowcaseRig.root.position.set(0, 9.75 + Math.sin(tSec * 2.4) * 0.14, 0);
@@ -1062,24 +1087,30 @@ function tick(ts) {
   frameId = requestAnimationFrame(tick);
 }
 
+function stepDirector(dt) {
+  const b = state.ball;
+  // Director pose and the actual rendered yaw are also the movement basis.
+  const inp = state.input;
+  const keyOrbit = (inp.keys.has('KeyE') ? 1 : 0) - (inp.keys.has('KeyQ') ? 1 : 0);
+  const desiredPose = updateDirector(state.director, { ball: b, track: state.track, dt,
+    elapsed: state.elapsed, aspect: camera.aspect,
+    manualDelta: (inp.orbitX || 0) + keyOrbit * dt * 1.5,
+    pitchDelta: inp.orbitY || 0, zoomDelta: inp.zoomDelta || 0,
+    lateralInput: inp.lateralInput || 0, forwardInput: inp.forwardInput || 0,
+    orbitHeld: inp.orbitPointer != null || !!keyOrbit });
+  inp.orbitX = 0; inp.orbitY = 0; inp.zoomDelta = 0;
+  state.viewYaw = state.director.yaw;
+  return desiredPose;
+}
+
 function updatePhysics(dt) {
   const b = state.ball;
   const inp = state.input;
-  // Gather Isometric Screen-Aligned Input (Mouse Push + WASD + Touch Drag!)
-  let kx = 0;
-  let kz = 0;
-  if (inp.keys.has("KeyW") || inp.keys.has("ArrowUp") || inp.mouseDrive) kz -= 1;
-  if (inp.keys.has("KeyS") || inp.keys.has("ArrowDown")) kz += 1;
-  if (inp.keys.has("KeyA") || inp.keys.has("ArrowLeft")) kx -= 1;
-  if (inp.keys.has("KeyD") || inp.keys.has("ArrowRight")) kx += 1;
-
-  // Convert screen-space mouse/keyboard/gyroscope into isometric world axes!
-  let rawX = (kx + (inp.ix || 0)) * 18 + inp.mouseAccX + (gyroEnabled ? gyroTiltX : 0);
-  let rawZ = (kz + (inp.iz || 0)) * 18 + inp.mouseAccZ + (gyroEnabled ? gyroTiltZ : 0);
-  // Preserve intent before dizzy effects or camera rotation. Keyboard, stick,
-  // mouse push and gyro all pause auto-yaw through this same normalized signal.
-  inp.lateralInput = Math.max(-1, Math.min(1, rawX / 18));
-  inp.forwardInput = Math.max(-1, Math.min(1, -rawZ / 18));
+  const input = sampleDrive(inp, gyroEnabled ? gyroTiltX : 0, gyroEnabled ? gyroTiltZ : 0);
+  const gain = recoveryInputGain(b,dt);
+  let rawX = input.x * gain, rawZ = input.z * gain;
+  inp.lateralInput = input.lateralInput * gain;
+  inp.forwardInput = input.forwardInput * gain;
   inp.mouseAccX *= Math.pow(0.02, dt);
   inp.mouseAccZ *= Math.pow(0.02, dt);
   if (b.fallRecovery) {
@@ -1090,13 +1121,14 @@ function updatePhysics(dt) {
   advancePortal(b, dt);
   b.launchLanding = Math.max(0, (b.launchLanding || 0) - dt);
   if (b.chuteRide && b.popTimer <= 0) {
-    advanceChute(b, b.chuteRide, dt, (state.input.keys.has('KeyD') ? 1 : 0) - (state.input.keys.has('KeyA') ? 1 : 0));
+    advanceChute(b, b.chuteRide, dt, inp.lateralInput);
     return;
   }
   if (b.launchAssist && b.popTimer <= 0) { advanceLaunch(b, dt); return; }
   const chute = findChuteEntry(state.track, b);
-  if (chute) { captureChute(b, chute); advanceChute(b, b.chuteRide, dt); sfx.playBoost(); return; }
+  if (chute) { captureChute(b, chute); advanceChute(b, b.chuteRide, dt, inp.lateralInput); sfx.playBoost(); return; }
   const onWarp = portal => {
+    b.turnEntry = null;
     state.viewYaw = portal.exit.yaw;
     inp.mouseAccX = 0; inp.mouseAccZ = 0;
     inp.orbitX = 0; inp.orbitY = 0;
@@ -1208,6 +1240,7 @@ function updatePhysics(dt) {
   const wasGrounded = b.grounded;
   const startSurf = b.grounded ? sampleTrackSurface(b.x, b.y, b.z, b.r) : null;
   integrateRollingMotion(b, startSurf, driveX, driveZ, dt, catStats);
+  if (cornerRelease(b, startSurf, inp, dt)) sfx.playBoost();
   clampHorizontalSpeed(b, burstMax);
 
   b.x += b.vx * dt;
@@ -1566,6 +1599,7 @@ function updateVisuals(dt) {
   updateMagicBursts(state.magicBursts ||= [], dt);
   const b = state.ball;
   updateFallEffects(state.fallEffects, dt);
+  state.landingMarker = updateLandingPreview(trackRoot, state.landingMarker, b, state.checkpoint);
   let actIndex = b.supportRoute?.actIndex;
   if (b.chuteRide) actIndex = state.track.primaryPath.find(step => step.id === b.chuteRide.chute.id)?.actIndex ?? 1;
   else if (b.launchAssist) {
@@ -1734,9 +1768,10 @@ function updateVisuals(dt) {
     b.y - b.r * 0.48,
     b.z - dirZ * (b.r + 0.16)
   );
+  if (b.fallRecovery) trailPoints.length = 0;
   trailPoints.unshift(tailOrigin);
   if (trailPoints.length > 24) trailPoints.pop();
-  trailMesh.visible = spd > 1.2 && b.popTimer <= 0;
+  trailMesh.visible = !b.fallRecovery && spd > 1.2 && b.popTimer <= 0;
   const attr = trailMesh.geometry.attributes.position;
   for (let i = 0; i < 24; i++) {
     const pt = trailPoints[Math.min(i, trailPoints.length - 1)] || tailOrigin;
@@ -1752,23 +1787,14 @@ function updateVisuals(dt) {
   }
   attr.needsUpdate = true;
 
-  // Director pose and the actual rendered yaw are also the movement basis.
-  const inp = state.input;
-  const keyOrbit = (inp.keys.has('KeyE') ? 1 : 0) - (inp.keys.has('KeyQ') ? 1 : 0);
-  const desiredPose = updateDirector(state.director, { ball: b, track: state.track, dt,
-    elapsed: state.elapsed, aspect: camera.aspect,
-    manualDelta: (inp.orbitX || 0) + keyOrbit * dt * 1.5,
-    pitchDelta: inp.orbitY || 0, zoomDelta: inp.zoomDelta || 0,
-    lateralInput: inp.lateralInput || 0, forwardInput: inp.forwardInput || 0,
-    orbitHeld: inp.orbitPointer != null || !!keyOrbit });
-  inp.orbitX = 0; inp.orbitY = 0; inp.zoomDelta = 0;
+  const desiredPose = state.director.pose || stepDirector(0);
   animateFairytaleScenery(dynamicMeshes, state.elapsed, dt);
   const sky = dynamicMeshes.sky;
   if (sky) sky.position.set(b.x, b.y, b.z);
   const pose = cameraSightline.resolve(b, desiredPose, dt);
   camera.position.set(pose.x, pose.y, pose.z);
   camera.lookAt(pose.lookX, pose.lookY, pose.lookZ);
-  state.viewYaw = Math.atan2(pose.x - pose.lookX, pose.z - pose.lookZ);
+
   state.camFov = pose.fov;
   if (Math.abs(camera.fov - pose.fov) > 0.05) {
     camera.fov = pose.fov;
@@ -1794,7 +1820,9 @@ function syncHud() {
   const kmh = Math.round(Math.hypot(b.vx, b.vz) * 5.2);
   document.getElementById("hud-speed").textContent = `${kmh} km/h`;
   document.getElementById("hud-status").textContent =
-    b.popTimer > 0 ? "💥 破球复活中…"
+    b.fallRecovery ? recoveryCue(b, state.checkpoint, state.viewYaw)
+      : b.cornerFlash > 0 ? "✦ 回正出弯！"
+      : b.popTimer > 0 ? "💥 破球复活中…"
       : b.dizzyTimer > 0 ? "💫 摔晕冒金星！"
         : b.surfaceKind === "mud" ? "🪵 泥地减速，沿 S 形干燥线前进！"
           : b.surfaceKind === "honey" ? "🍯 蜂蜜减速，沿 S 形干燥线前进！"
@@ -1895,6 +1923,9 @@ canvas.addEventListener('wheel', e => {
   e.preventDefault();
   state.input.zoomDelta = (state.input.zoomDelta || 0) + Math.sign(e.deltaY) * 0.07;
 }, { passive: false });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) openPause();
+});
 window.addEventListener('blur', () => {
   if (!state) return;
   state.input.keys.clear(); state.input.ix = 0; state.input.iz = 0; state.input.mouseDrive = false;
@@ -1937,6 +1968,7 @@ function respawnToCheckpoint() {
 function openPause() {
   if (!state || state.phase !== "playing") return;
   state.phase = "paused";
+  Object.assign(state.input, { mouseAccX:0, mouseAccZ:0, mouseDrive:false, orbitX:0, orbitY:0, zoomDelta:0 });
   state.input.keys.clear(); state.input.ix = 0; state.input.iz = 0;
   state.input.orbitPointer = null; state.input.movePointer = null;
   document.getElementById("touch-joystick").hidden = true;
@@ -1949,6 +1981,7 @@ function openPause() {
 function closePause() {
   if (!state || state.phase !== "paused") return;
   pauseScreen.hidden = true;
+  lastTs = null;
   state.phase = "playing";
   sfx.setPaused(false);
 }

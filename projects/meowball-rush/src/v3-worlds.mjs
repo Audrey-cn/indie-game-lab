@@ -1,5 +1,6 @@
 // v3 blueprint scenery. All navigable surfaces use the exact authored floor points.
 import * as THREE from 'three';
+import { keepShared, releaseOwned } from './scene-resources.mjs';
 import { getRouteFrame, getRouteRibbonRows, getChuteShellRows, getCompanionChute, prepareRouteGeometry, nearestRouteSurface, getRibbonBoundarySegments, samplePath, polylineLength } from './course-math.mjs';
 import { routeRibbonGeometry, chuteShellGeometry, routeBodyGeometry, surfaceOverlayGeometry } from './course-geometry.mjs';
 import { nearestSceneryClearance, resolveSceneryPosition } from './scenery-clearance.mjs';
@@ -14,6 +15,7 @@ const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const borderLeafGeo = new THREE.IcosahedronGeometry(1,0);
 const borderConeGeo = new THREE.ConeGeometry(1,1,6);
 const borderCylinderGeo = new THREE.CylinderGeometry(1,1,1,8);
+[sphereGeo, boxGeo, borderLeafGeo, borderConeGeo, borderCylinderGeo].forEach(keepShared);
 const denseBorderIndexed = new WeakMap();
 const _toon = new Map();
 let gradient;
@@ -23,27 +25,27 @@ function mat(color, glow = 0) {
   gradient ??= new THREE.DataTexture(new Uint8Array([110,110,110,255,195,195,195,255,255,255,255,255]),3,1);
   gradient.minFilter = gradient.magFilter = THREE.NearestFilter;
   gradient.needsUpdate = true;
+  keepShared(gradient);
   const m = new THREE.MeshToonMaterial({color, gradientMap:gradient, emissive:color, emissiveIntensity:glow, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1});
-  _toon.set(key,m);
+  _toon.set(key,keepShared(m));
   return m;
 }
 const borderMaterial = (color, emissive, intensity = 0) => mat(color, intensity);
 // Batches, slowdown overlays and landmarks are allocated per course build.
 // Their shared primitive geometries, gradients and cached base materials stay
 // alive for other stages.
-export function disposeCourseSceneResources(dynamic) {
-  const geometries=new Set(),materials=new Set();
-  for(const mesh of dynamic?.forestDensityBorders?.userData.batchMeshes||[])geometries.add(mesh.geometry);
-  for(const geometry of dynamic?.v42LandmarkResources?.geometries||[])geometries.add(geometry);
-  for(const material of dynamic?.v42LandmarkResources?.materials||[])materials.add(material);
-  for(const entry of dynamic?.slowZones||[])for(const mesh of [entry.pool,entry.dry]) {
-    if(!mesh)continue;geometries.add(mesh.geometry);
-    for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material])materials.add(material);
-  }
-  for(const geometry of geometries)geometry.dispose();
-  for(const material of materials)material.dispose();
+export function disposeCourseSceneResources(dynamic, root, templates) {
+  if (dynamic?.released) return;
+  const owned = new Set();
+  for (const mesh of dynamic?.forestDensityBorders?.userData.batchMeshes || []) owned.add(mesh.geometry);
+  for (const geometry of dynamic?.v42LandmarkResources?.geometries || []) owned.add(geometry);
+  for (const material of dynamic?.v42LandmarkResources?.materials || []) owned.add(material);
+  const roots = [root];
+  for (const entry of dynamic?.slowZones || []) roots.push(entry.pool, entry.dry);
+  releaseOwned(roots, templates, owned);
   if(dynamic?.forestDensityBorders)dynamic.forestDensityBorders.userData.batchMeshes=[];
   if(dynamic){
+    dynamic.released=true;
     dynamic.slowZones=[];
     dynamic.v42LandmarkResources=null;
     dynamic.v42LandmarkAnimations=[];
@@ -106,7 +108,7 @@ function coursePattern(pattern) {
     const i=(y*size+x)*4;pixels[i]=pixels[i+1]=pixels[i+2]=Math.round(shade*255);pixels[i+3]=255;
   }
   const texture=new THREE.DataTexture(pixels,size,size,THREE.RGBAFormat);texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-  texture.colorSpace=THREE.SRGBColorSpace;texture.needsUpdate=true;patternTextures.set(pattern,texture);return texture;
+  texture.colorSpace=THREE.SRGBColorSpace;texture.needsUpdate=true;patternTextures.set(pattern,keepShared(texture));return texture;
 }
 function courseMaterial(route, base) {
   if(!route.surfacePattern)return base;

@@ -1,13 +1,31 @@
 // Load the authored GLBs and exercise the browser's actual normalization/mounting
 // functions without WebGL. This checks geometry and async behavior, not pixels.
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { buildTrackScene } from '../src/cel-builder.mjs';
+import './verify-assets.mjs';
 import { TRACKS } from '../src/config.mjs';
+import { disposeCourseSceneResources } from '../src/v3-worlds.mjs';
+const { buildTrackScene } = await import('../src/cel-builder.mjs');
+
+// Check every packed file, including the textured cats and portal. The
+// geometry harness below additionally mounts each of the five hazard GLBs.
+const models = new URL('../src/models/', import.meta.url);
+const glbs = (await readdir(models)).filter(name => name.endsWith('.glb'));
+assert(glbs.length >= 13);
+for (const name of glbs) {
+  const data = await readFile(new URL(name, models));
+  assert.equal(data.toString('ascii', 0, 4), 'glTF', name);
+  assert.equal(data.readUInt32LE(4), 2, name);
+  assert.equal(data.readUInt32LE(8), data.length, name);
+  const gltf = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)));
+  assert(gltf.meshes.length && gltf.scenes.length, name);
+  assert(![...gltf.buffers, ...(gltf.images || [])].some(part => part.uri && !part.uri.startsWith('data:')), name);
+}
+console.log('Passed ' + glbs.length + ' self-contained GLB checks.');
 
 const source = await readFile(new URL('../src/main.mjs', import.meta.url), 'utf8');
 function extract(start, end) {
@@ -30,7 +48,7 @@ globalThis.document = { createElement: () => ({ getContext: () => canvasContext 
 function harness(built, mode = 'ready') {
   const jobs = [], errors = [];
   const context = vm.createContext({
-    THREE, SkeletonUtils, trackRoot: built.group,
+    THREE, SkeletonUtils, trackRoot: built.group, cameraOcclusion: null, cameraSightline: null,
     GLB_MODELS: mode === 'missing' ? {} : Object.fromEntries(keys.map(key => [key, key])),
     loadedGlbCache: {}, pendingGlbLoads: new Map(),
     gltfLoader: { load(key, ready, progress, fail) {
@@ -53,7 +71,13 @@ function slots(meshes) {
 }
 const seen = new Set();
 let mounts = 0;
-for (const track of TRACKS) {
+// V4 ships themed procedural bumpers instead of the original spring and
+// no longer includes gear_outpost. Retain both legacy GLB contracts with
+// real scene-builder slots rather than overwriting the themed art in-game.
+const workshop = { ...TRACKS[0], worldType: null, id: 'gear_outpost',
+  platforms: [{x:0,y:0,z:0,w:5,d:5,h:1,kind:'grass'}],
+  hammers: [], bumpers: [{x:0,y:0,z:0,r:.65}], boosts: [], mushrooms: [], stars: [] };
+for (const track of [...TRACKS, workshop]) {
   for (const mode of ['ready', 'missing', 'failed', 'stale']) {
     const built = buildTrackScene(track);
     const registrations = slots(built.dynamicMeshes);
@@ -62,6 +86,11 @@ for (const track of TRACKS) {
     h.flush();
     for (const slot of registrations) {
       assert(slot.fallback, `${track.id} ${slot.key}: missing fallback`);
+      if (slot.key === 'hazard-bumper' && slot.def.variant) {
+        assert(slot.fallback.visible && slot.fallback.children.length, 'themed bumper art was lost');
+        assert.equal(slot.modelAnchor.children.length, 0, 'legacy spring obscures a themed bumper');
+        continue;
+      }
       if (mode !== 'ready') {
         assert(slot.fallback.visible, `${mode}: fallback disappeared`);
         assert(slot.modelAnchor.children.every(child => child === slot.fallback), `${mode}: unexpected mounted GLB`);
@@ -88,6 +117,7 @@ for (const track of TRACKS) {
       }
       if (slot.plume) assert(slot.plume.parent && slot.plume !== slot.fallback, 'Wind plume must survive GLB mounting');
     }
+    disposeCourseSceneResources(built.dynamicMeshes,built.group,h.context.loadedGlbCache);
   }
 }
 assert.deepEqual([...seen].sort(), [...keys].sort(), 'All five supplied models must be mounted');
