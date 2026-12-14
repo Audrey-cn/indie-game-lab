@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { cautionTape } from "../rendering/lunar-trim-sheet.mjs";
 import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
 
 const ease = THREE.MathUtils.smootherstep;
@@ -12,7 +13,7 @@ function sharedFinishes() {
     shell: makeEquipmentFinish(0x9f9c84, "paint", 118),
     frame: new THREE.MeshStandardMaterial({ color: 0x374247, roughness: 0.58, metalness: 0.49 }),
     steel: new THREE.MeshStandardMaterial({ color: 0x808783, roughness: 0.50, metalness: 0.71 }),
-    marker: new THREE.MeshStandardMaterial({ color: 0xba8f4a, roughness: 0.69, metalness: 0.17 }),
+    marker: cautionTape(),
   };
   return crateFinishes;
 }
@@ -118,6 +119,7 @@ function makeCrateTemplate() {
   cover.box(frame, 0.286, 0.010, 0.184, 0, 0.034, 0.141, 0.004);
   cover.box(steel, 0.310, 0.006, 0.010, 0, -0.003, 0.245, 0.002);
   for (const sign of [-1, 1]) {
+    for (const z of [0.016, 0.266]) cover.box(frame, 0.046, 0.037, 0.043, sign * 0.194, 0.016, z, 0.005);
     cover.box(steel, 0.017, 0.014, 0.193, sign * 0.159, 0.035, 0.141, 0.003);
     cover.box(marker, 0.021, 0.010, 0.074, sign * 0.126, 0.041, 0.141, 0.002);
     cover.box(steel, 0.025, 0.027, 0.025, sign * 0.065, 0.044, 0.141, 0.004);

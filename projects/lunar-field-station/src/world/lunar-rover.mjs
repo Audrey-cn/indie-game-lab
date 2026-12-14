@@ -239,7 +239,8 @@ function machinedMetal() {
   const tooling = canvasTexture(256, 96, (brush, width, height) => {
     const pixels = brush.createImageData(width, height);
     for (let y = 0; y < height; y++) {
-      const pass = 137 + 23 * Math.sin(y * 1.51) + 31 * random();
+      const wearBand = Math.pow(Math.abs(Math.sin(y * 0.191 + 0.7)), 5);
+      const pass = 128 + 24 * Math.sin(y * 1.51) + 47 * wearBand + 33 * random();
       for (let x = 0; x < width; x++) {
         const gray = pass + 14 * random();
         pixels.data.set([gray, gray, gray, 255], (y * width + x) * 4);
@@ -248,7 +249,7 @@ function machinedMetal() {
     brush.putImageData(pixels, 0, 0);
   }, false);
   return new THREE.MeshStandardMaterial({
-    color: 0x92928b, metalness: 0.76, roughness: 0.73, roughnessMap: tooling,
+    color: 0xa2a6a8, metalness: 0.78, roughness: 0.68, roughnessMap: tooling,
     bumpMap: tooling, bumpScale: 0.0035,
   });
 }
@@ -1567,9 +1568,10 @@ export function createLunarRover({ glow } = {}) {
         float y = clamp(vUv.y, 0.0, 1.0);
         float axial = smoothstep(0.0, 0.25, 1.0 - y) * smoothstep(0.04, 0.55, y) * pow(max(0.0001, y), 1.4);
         float ndotv = clamp(abs(dot(normalize(vNormal), normalize(vView))), 0.0001, 1.0);
-        float edge = pow(ndotv, 1.85);
-        float alpha = axial * edge * 0.075;
-        gl_FragColor = vec4(0.82, 0.92, 1.0, alpha);
+        float edge = pow(ndotv, 2.65);
+        float body = exp(-2.9 * (1.0-y));
+        float alpha = axial * edge * (0.025 + 0.081 * body);
+        gl_FragColor = vec4(mix(vec3(0.55,0.70,0.92),vec3(0.92,0.94,1.0),body),alpha);
       }
     `,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,

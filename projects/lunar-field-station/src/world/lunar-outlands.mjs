@@ -428,7 +428,7 @@ export function createLunarOutlands({ x, z, yaw, sampleGround, sunlight, relaySi
         const hit = Number(isInCastShadow(x, y, z)) + Number(isInCastShadow(x - 0.116, y, z + 0.073))
           + Number(isInCastShadow(x + 0.101, y, z - 0.083));
         vertices.push(x, y, z);
-        colors.push(0.014, 0.013, 0.012, hit * 0.255);
+        colors.push(0.014, 0.013, 0.012, hit * 0.29);
       }
     }
     for (let row = 0; row < rows; row++) {

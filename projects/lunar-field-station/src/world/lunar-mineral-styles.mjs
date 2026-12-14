@@ -29,9 +29,9 @@ const splitCalcite = [
 ];
 
 const palettes = [
-  { name: "青灰石英", color: 0xa6c4ba, tint: 0x62d6bf, roughness: 0.20, transmission: 0.38, strata: facetedVein, sides: 6, flatten: 0.89, shards: 9 },
-  { name: "烟紫片晶", color: 0xb9a8cc, tint: 0xa67fd4, roughness: 0.24, transmission: 0.22, strata: smokyPlates, sides: 6, flatten: 0.64, shards: 8 },
-  { name: "琥珀断晶", color: 0xd2a86e, tint: 0xe69f45, roughness: 0.19, transmission: 0.39, strata: fracturedAmber, sides: 7, flatten: 0.91, shards: 9 },
+  { name: "青灰石英", color: 0x438981, tint: 0x53ebd3, roughness: 0.20, transmission: 0.38, strata: facetedVein, sides: 6, flatten: 0.89, shards: 9 },
+  { name: "烟紫片晶", color: 0x8262ae, tint: 0xb782ef, roughness: 0.24, transmission: 0.22, strata: smokyPlates, sides: 6, flatten: 0.64, shards: 8 },
+  { name: "琥珀断晶", color: 0xbb7542, tint: 0xffb242, roughness: 0.19, transmission: 0.39, strata: fracturedAmber, sides: 7, flatten: 0.91, shards: 9 },
   { name: "深绿柱晶", color: 0x67a896, tint: 0x5cd8a4, roughness: 0.22, transmission: 0.29, strata: greenPrisms, sides: 6, flatten: 0.84, shards: 10 },
   { name: "银白方解石", color: 0xd0dcdc, tint: 0x99d0de, roughness: 0.28, transmission: 0.14, strata: splitCalcite, sides: 6, flatten: 0.94, shards: 9 },
 ];
@@ -75,7 +75,7 @@ export function makeMineralStyle(index, hash) {
       const heightGrad = THREE.MathUtils.smoothstep(by, -0.36, 0.38);
       const strataBand = Math.sin(by * 28 - bx * 10 + bz * 11 + index * 1.7) * 0.08;
       const cloudy = Math.sin(bx * 14 + bz * 16 - by * 8) * 0.11;
-      const shade = THREE.MathUtils.clamp(0.54 + heightGrad * 0.62 + strataBand + cloudy, 0.42, 1.18);
+      const shade = THREE.MathUtils.clamp(0.21 + heightGrad * 0.93 + strataBand + cloudy, 0.12, 1.2);
       litEdge.setScalar(shade);
       vertexColors.push(litEdge.r, litEdge.g, litEdge.b);
     }

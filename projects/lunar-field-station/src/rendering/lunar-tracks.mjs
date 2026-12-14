@@ -64,14 +64,15 @@ function applyTrackSurface(material, uniforms) {
       float trackCleat = lunarImprint.r * treadVisibility;
       float trackSpill = lunarImprint.b * trackVisibility;
       // Modest band brightening from compaction, localized cleat shade and loose edges.
-      diffuseColor.rgb *= (1.0 + 0.24 * trackPacked) * (1.0 - 0.35 * trackCleat - 0.14 * trackSpill);
+      diffuseColor.rgb *= (1.0 + 0.32 * trackPacked) * (1.0 - 0.43 * trackCleat - 0.17 * trackSpill);
+      diffuseColor.rgb += vec3(0.008,0.006,0.003)*trackSpill;
       if (lunarTrackDebug) {
         vec3 heat = sampleLunarTrackDebug(lunarTrackWorld);
         diffuseColor.rgb = mix(diffuseColor.rgb, heat + vec3(0.45 * lunarImprint.g, 0.75 * lunarImprint.r, 0.2), 0.62);
       }
     `).replace("#include <roughnessmap_fragment>", /* glsl */ `
       #include <roughnessmap_fragment>
-      roughnessFactor = mix(roughnessFactor, 0.79, trackPacked * 0.56);
+      roughnessFactor = mix(roughnessFactor, 0.75, trackPacked * 0.61);
     `).replace("#include <normal_fragment_maps>", /* glsl */ `
       #include <normal_fragment_maps>
       normal = normalize(mix(normal, nonPerturbedNormal, trackPacked * 0.56));

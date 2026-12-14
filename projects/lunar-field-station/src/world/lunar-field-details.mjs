@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { goldBlanket, cautionTape } from "../rendering/lunar-trim-sheet.mjs";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -36,10 +37,8 @@ function createHardwareFinish() {
     feet: material(0x68675d, 0.89, 0.10),
     rubber: material(0x36332e, 0.87, 0.03),
     copper: material(0x8f7756, 0.56, 0.42),
-    goldFoil: new THREE.MeshStandardMaterial({
-      color: 0x9a7546, roughness: 0.69, metalness: 0.65,
-      roughnessMap: foilBump, bumpMap: foilBump, bumpScale: 0.011,
-    }),
+    goldFoil: goldBlanket(),
+    tape: cautionTape(),
     silverFoil: new THREE.MeshStandardMaterial({
       color: 0xb5b3a8, roughness: 0.66, metalness: 0.59,
       roughnessMap: foilBump, bumpMap: foilBump, bumpScale: 0.010,
@@ -54,7 +53,7 @@ function createHardwareFinish() {
   };
 }
 
-function createHardwareBatch(group, height) {
+export function createHardwareBatch(group, height, castShadows = true) {
   const surfaces = new Map();
   const mount = new THREE.Object3D();
   const part = new THREE.Object3D();
@@ -112,7 +111,8 @@ function createHardwareBatch(group, height) {
     for (const [material, geometries] of surfaces) {
       const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
       for (const geometry of geometries) geometry.dispose();
-      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.castShadow = castShadows && !material.isMeshBasicMaterial;
+      mesh.receiveShadow = true;
       group.add(mesh);
     }
   }
@@ -238,6 +238,15 @@ function createCase(batch, material, scale) {
     }
     box(copper, x * 0.72 * scale, 0.245 * scale, 0.232 * scale, 0.061 * scale, 0.077 * scale, 0.035 * scale, 0.011 * scale);
   }
+  for (const x of [-0.162, -0.094, 0.094, 0.162]) {
+    box(aluminum, x * scale, 0.12 * scale, 0.216 * scale, 0.018 * scale, 0.154 * scale, 0.016 * scale);
+  }
+  for (const sign of [-1, 1]) {
+    box(oxide, sign * 0.29 * scale, 0.274 * scale, 0, 0.046 * scale, 0.064 * scale, 0.426 * scale, 0.009);
+    box(aluminum, sign * 0.208 * scale, 0.234 * scale, 0.251 * scale, 0.039 * scale, 0.053 * scale, 0.012 * scale);
+  }
+  box(material.tape, 0, 0.252 * scale, 0.223 * scale, 0.246 * scale, 0.034 * scale, 0.005 * scale);
+  box(material.indicator, 0, 0.158 * scale, 0.22 * scale, 0.051 * scale, 0.014 * scale, 0.011 * scale);
   box(oxide, 0, 0.297 * scale, 0, 0.13 * scale, 0.037 * scale, 0.107 * scale, 0.011 * scale);
   box(aluminum, 0, 0.322 * scale, 0, 0.10 * scale, 0.021 * scale, 0.022 * scale, 0.006 * scale);
   for (const x of [-0.049, 0.049]) {

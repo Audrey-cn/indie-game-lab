@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
 import { addBuildingWear, buildingWearTile } from "../rendering/lunar-building-wear.mjs";
-import { getAerospaceTrimSheet } from "../rendering/lunar-trim-sheet.mjs";
+import { getAerospaceTrimSheet, goldBlanket } from "../rendering/lunar-trim-sheet.mjs";
 
 const PI = Math.PI;
 const HALF_PI = PI * 0.5;
@@ -54,6 +54,7 @@ function materials() {
   }).texture;
   const trim = getAerospaceTrimSheet();
   const finish = {
+    blanket: goldBlanket(),
     skin: finishMaterial(0xc8c7bd, 0.72, 0.24, { map: trim.map, normalMap: trim.normalMap, normalScale: new THREE.Vector2(0.85, 0.85), roughnessMap: trim.roughnessMap }),
     insulation: finishMaterial(0xedeae0, 0.80, 0.08, { map: trim.map, normalMap: trim.normalMap, normalScale: new THREE.Vector2(0.65, 0.65), roughnessMap: trim.roughnessMap }),
     plate: finishMaterial(0x808680, 0.64, 0.66, { normalMap: trim.normalMap, normalScale: new THREE.Vector2(0.55, 0.55), roughnessMap: trim.roughnessMap }),
@@ -184,6 +185,30 @@ function shellPatch(radius, start, end, left, right) {
   return geometry;
 }
 
+// Four soft foot contacts in one batch, even on tiers without shadow maps.
+function addFootContacts(station, localGround) {
+  const marks = PAD_FEET.map(([x, z]) => {
+    const quad = new THREE.PlaneGeometry(0.88, 0.88, 6, 6).rotateX(-HALF_PI).translate(x, 0, z);
+    const p = quad.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setY(i, localGround(p.getX(i), p.getZ(i)) + 0.009);
+    return quad;
+  });
+  const { texture } = canvasTexture(64, 64, false, ctx => {
+    const shade = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    shade.addColorStop(0, "#000e");
+    shade.addColorStop(0.43, "#0009");
+    shade.addColorStop(1, "#0000");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, 64, 64);
+  });
+  const contacts = new THREE.Mesh(mergeGeometries(marks), new THREE.MeshBasicMaterial({
+    map: texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+  }));
+  contacts.raycast = () => {};
+  station.add(contacts);
+  for (const mark of marks) mark.dispose();
+}
+
 function addGrounding(parts, finish, localGround) {
   for (const [x, z] of PAD_FEET) {
     const y = localGround(x, z);
@@ -218,7 +243,7 @@ function addPressureHull(parts, f) {
     const from = seams[i] + 0.012, to = seams[i + 1] - 0.012;
     const cover = i % 2 ? f.skin : f.insulation;
     parts.add(cover, shellPatch(CASING_RADIUS, -1.60, 0.37, from, to), 0, 0, 0, 0.07);
-    parts.add(f.insulation, shellPatch(CASING_RADIUS, 0.401, 1.26, from, to), 0, 0, 0, 0.11);
+    parts.add(i === 0 || i === 3 ? f.blanket : f.insulation, shellPatch(CASING_RADIUS, 0.401, 1.26, from, to), 0, 0, 0, 0.11);
     parts.add(cover, shellPatch(CASING_RADIUS, 1.285, 2.09, from, to), 0, 0, 0, i === 1 ? 0.55 : 0.29);
   }
   for (const x of [-1.16, -0.615, 0.535, 1.16]) {
@@ -752,6 +777,7 @@ export function createLunarBase({ height, glow, displayProgressStep = 1, x = -9.
   const localGround = (u, v) => sampleGround(u, v) - datum;
   const finish = materials();
   const parts = staticParts(station);
+  addFootContacts(station, localGround);
   addGrounding(parts, finish, localGround);
   addPressureHull(parts, finish);
   addAirlock(station, parts, finish);

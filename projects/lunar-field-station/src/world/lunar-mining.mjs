@@ -72,8 +72,14 @@ export function createBore(scene, material, edge, surface, topAt) {
       ${shader.fragmentShader.replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
         vec3 rockFromBore = boreWorld - borePosition;
         if (rockFromBore.y > -${DEPTH.toFixed(2)} && length(rockFromBore.xz) < boreRadius) discard;`)}`;
+    // Emission follows the baked growth gradient rather than a uniform neon
+    // wash. Keep the existing scan/bit intensity and hole clipping uniforms.
+    shader.fragmentShader = shader.fragmentShader.replace("#include <emissivemap_fragment>", `
+      #include <emissivemap_fragment>
+      totalEmissiveRadiance *= smoothstep(0.18, 1.04, vColor.r) * 1.14;
+    `);
   };
-  material.customProgramCacheKey = () => "lunar-bore";
+  material.customProgramCacheKey = () => "lunar-bore-zoned";
   edge.uniforms.borePosition = { value: surface };
   edge.uniforms.boreRadius = radius;
   edge.vertexShader = "varying vec3 boreWorld;\n" + edge.vertexShader.replace("void main() {", `void main() {

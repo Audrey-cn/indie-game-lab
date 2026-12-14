@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { goldBlanket } from "../rendering/lunar-trim-sheet.mjs";
 import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
 
 const { clamp, damp } = THREE.MathUtils;
@@ -63,7 +64,7 @@ export function createCompanionModel() {
   const graphite = standard(0x343d40, 0.55, 0.37);
   const alloy = standard(0x888c85, 0.43, 0.63);
   const cavity = standard(0x121d24, 0.61, 0.25);
-  const stripe = standard(0x8c6035, 0.68, 0.18);
+  const stripe = goldBlanket();
   const diode = new THREE.MeshStandardMaterial({
     color: 0x74a99b, metalness: 0.16, roughness: 0.4,
     emissive: 0x58c3ae, emissiveIntensity: 0.94,
@@ -141,6 +142,7 @@ export function createCompanionModel() {
   head.optic(lens, 0.016, 0.006, 0.004, -0.003, -0.047);
   head.optic(cavity, 0.007, 0.002, 0.004, -0.003, -0.052);
   head.pin(lens, 0.005, 0.005, 0.005, -0.034, 0.004, -0.038, "z", 8);
+  for (let i = 0; i < 4; i++) head.plate(alloy, 0.003, 0.032, 0.018, 0.017 + i * 0.008, 0, 0.017, 0.001);
   head.mount();
 
   const scanOrigin = new THREE.Object3D();

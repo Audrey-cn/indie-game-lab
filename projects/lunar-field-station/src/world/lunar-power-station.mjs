@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
+import { addArrayTruss } from "./lunar-hero-assets.mjs";
+import { createHardwareBatch } from "./lunar-field-details.mjs";
+import { makeEquipmentFinish, photovoltaicCell } from "../rendering/lunar-equipment-finish.mjs";
 
 const ease = THREE.MathUtils.smootherstep;
 const mix = THREE.MathUtils.lerp;
@@ -15,7 +17,7 @@ export function createPowerStation(scene, height, site) {
   const insulation = new THREE.MeshStandardMaterial({ color: 0x292b30, metalness: 0.36, roughness: 0.68 });
   const heatSink = makeEquipmentFinish(0x635c55, "anodized", 36);
   const accessPlate = makeEquipmentFinish(0x9d9b88, "paint", 62);
-  const cell = new THREE.MeshPhysicalMaterial({ color: 0x20304e, metalness: 0.38, roughness: 0.28, clearcoat: 0.44 });
+  const cell = photovoltaicCell();
   const live = new THREE.MeshStandardMaterial({ color: 0x6aa39a, emissive: 0x74dcc9, emissiveIntensity: 0.25 });
   function part(parent, material, w, h, d, x, y, z, bevel = 0.012) {
     const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, bevel), material);
@@ -41,7 +43,9 @@ export function createPowerStation(scene, height, site) {
   part(core, insulation, 0.91, 0.34, 0.61, 0, 0.23, 0);
   part(core, accessPlate, 0.86, 0.23, 0.049, 0, 0.24, 0.31);
   part(core, heatSink, 0.93, 0.058, 0.65, 0, 0.43, 0);
-  for (let i = 0; i < 7; i++) part(core, heatSink, 0.22, 0.012, 0.020, -0.22, 0.16 + i * 0.022, 0.342, 0.003);
+  const covers = createHardwareBatch(core);
+  for (let i = 0; i < 7; i++) covers.box(heatSink, -0.22, 0.16 + i * 0.022, 0.342, 0.22, 0.012, 0.020);
+  covers.finish();
   part(core, live, 0.076, 0.024, 0.014, 0.28, 0.30, 0.345, 0.005);
   const socket = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.042, 16), insulation);
   socket.rotation.x = Math.PI / 2;
@@ -73,6 +77,9 @@ export function createPowerStation(scene, height, site) {
     wing.position.x = sign * hingeOffset;
     panel.add(wing);
     part(wing, aluminum, 0.42, 0.045, 0.65, sign * 0.21, 0, 0);
+    const truss = createHardwareBatch(wing);
+    addArrayTruss(truss, aluminum, sign * 0.21, 0.42, 0.65, -0.028);
+    truss.finish();
     return wing;
   });
   const tile = new THREE.InstancedMesh(new THREE.BoxGeometry(0.19, 0.016, 0.179), cell, 15);

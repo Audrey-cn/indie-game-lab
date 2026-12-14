@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { installRegolithOptics } from "./lunar-cinematic.mjs";
 import earthSurfaceUrl from "../assets/lunar-earth-color.webp";
+import earthCloudUrl from "../assets/lunar-earth-clouds.webp";
 import { fracturedStoneGeometry, peripheralFragments, peripheralTint } from "../world/lunar-surface.mjs";
 import { createLunarOutlands } from "../world/lunar-outlands.mjs";
 
@@ -28,6 +30,8 @@ const skyFragment = /* glsl */ `
   uniform vec3 sunDirection;
   uniform sampler2D blueMarble;
   uniform float earthReady;
+  uniform sampler2D blueMarbleCloud;
+  uniform float cloudReady;
   varying vec2 screenUv;
 
   float hash(vec3 p) {
@@ -65,7 +69,9 @@ const skyFragment = /* glsl */ `
     if (ray.y > 0.0 && awayFromSun > 0.01) {
       sky += stars(angular, onePixel, 17.0, 0.978, 9.8) * mix(0.002, 0.021, skyExposure) * awayFromSun;
       if (skyExposure > 0.016) {
-        sky += stars(angular, onePixel, 58.0, 0.979, 5.3) * (0.015 * skyExposure) * awayFromSun;
+        sky += stars(angular, onePixel, 58.0, 0.982, 5.3) * (0.018 * skyExposure) * awayFromSun;
+        // Rare hotter catalogue-like points, not an opaque glitter texture.
+        sky += stars(angular, onePixel, 8.0, 0.975, 16.6) * (0.066 * skyExposure) * awayFromSun;
       }
     }
 
@@ -82,18 +88,34 @@ const skyFragment = /* glsl */ `
     vec2 p = vec2(dot(ray, planetRight), dot(ray, planetUp)) / radius;
     float r = length(p);
     float edge = max(0.008, length(fwidth(p)) * 0.46);
-    if (dot(ray, earthDirection) > 0.98 && r < 1.0 + 2.0 * edge) {
+    if (dot(ray, earthDirection) > 0.98 && r < 1.15 + edge) {
       float z = sqrt(max(0.0, 1.0 - dot(p, p)));
       vec3 normal = normalize(p.x * planetRight + p.y * planetUp - z * earthDirection);
       float day = dot(normal, sunDirection);
-      float lon = atan(p.x, z);
+      float lon = atan(p.x, max(z,0.001));
       float lat = asin(clamp(p.y, -1.0, 1.0));
       vec2 earthUV = clamp(vec2(0.5 + lon / 3.59538, 0.5 + lat / 3.1415926), vec2(0.002), vec2(0.998));
+      float cloud = 0.0, relief = 0.0;
+      if (cloudReady > 0.5 && r < 1.0 + edge) {
+        vec2 cloudUV = earthUV;
+        vec2 lightUV = vec2(dot(sunDirection,planetRight), dot(sunDirection,planetUp))*0.012;
+        cloud = smoothstep(0.13,0.85,texture2D(blueMarbleCloud,cloudUV).r);
+        float shifted = smoothstep(0.13,0.85,texture2D(blueMarbleCloud,clamp(cloudUV + lightUV,0.002,0.998)).r);
+        relief = cloud - shifted;
+      }
+      float sunlit = smoothstep(-0.074,0.92,day);
+      float dawn = exp(-abs(day-0.018)*25.0) * smoothstep(-0.11,0.006,day);
       vec3 earth = mix(vec3(0.017, 0.046, 0.11), texture2D(blueMarble, earthUV).rgb, earthReady);
-      earth *= 0.009 + 1.25 * pow(smoothstep(-0.065, 0.85, day), 0.7);
-      earth += vec3(0.025, 0.14, 0.31) * pow(1.0 - z, 5.0) * smoothstep(-0.15, 0.40, day);
+      earth *= (0.012 + 1.34*pow(sunlit,0.73)) * (1.0-cloud*0.27);
+      earth = mix(earth, vec3(0.86,0.93,1.0) * (0.02 + sunlit*0.91 + relief*0.16), cloud*0.80);
+      earth += vec3(0.115,0.036,0.012)*dawn*(0.62+0.38*cloud);
+      float atmosphere = 0.16 + 0.84*smoothstep(-0.21,0.28,day);
+      float fresnel = pow(1.0-z,4.0);
+      earth += vec3(0.030,0.124,0.31)*fresnel*atmosphere;
       float cover = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, r);
-      sky = mix(sky, earth, cover);
+      float outer = exp(-max(0.0,r-1.0)*48.0)*(1.0-cover);
+      float inner = exp(-abs(r-1.0)*109.0)*(1.0-cover);
+      sky = mix(sky, earth, cover) + atmosphere*(vec3(0.018,0.052,0.16)*outer+vec3(0.028,0.104,0.32)*inner);
     }
 
     gl_FragColor = vec4(sky, 1.0);
@@ -110,6 +132,8 @@ function createSky(sunDirection) {
   });
   blueMarble.colorSpace = THREE.SRGBColorSpace;
   blueMarble.anisotropy = 2;
+  const cloudReady = { value: 0 };
+  const cloud = new THREE.TextureLoader().load(earthCloudUrl, () => { cloudReady.value = 1; });
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({
@@ -120,6 +144,7 @@ function createSky(sunDirection) {
         sunDirection: { value: sunDirection },
         blueMarble: { value: blueMarble },
         earthReady,
+        blueMarbleCloud: { value: cloud }, cloudReady,
       },
       vertexShader: skyVertex,
       fragmentShader: skyFragment,
@@ -288,7 +313,8 @@ function terrainHeight(radial, side, depth, scarpRise, bench, graded) {
   const surface = detail(side * 0.79, depth * 0.73);
   const skirt = 0.026 * Math.sin(side * 2.1 - depth * 2.8 + 0.27)
     + surface * (0.009 + 0.023 * massif) + 0.005 * Math.cos(side * 10.2 + depth * 6.7);
-  const native = massif + fault + scarpRise + talusField(side, depth) + craterRelief(side, depth) + skirt - 0.021;
+  const brokenCrest = detail(side*7.8 + 3.1,depth*6.3) * THREE.MathUtils.smoothstep(massif,0.04,0.39) * 0.018;
+  const native = massif + fault + scarpRise + talusField(side, depth) + craterRelief(side, depth) + skirt + brokenCrest - 0.021;
   const grade = bench.rise - 0.035 * (depth - bench.depth) + 0.006 * (side - bench.side);
   return nearMask * outerMask * THREE.MathUtils.lerp(native, grade, graded);
 }
@@ -471,6 +497,7 @@ function createTerrain(radius, groundY, awayAngle, { surfaceTexture, surfaceNorm
     roughness: 1,
     metalness: 0,
   })));
+  installRegolithOptics(terrain.material, { distant: true });
   terrain.name = "lunar-ridges";
   terrain.userData.rings = rings;
   terrain.userData.segments = segments;
