@@ -57,6 +57,7 @@ export function resolveOreContacts(state, samples, cosine, sine, arenaLimit = In
   for (let iteration = 0; iteration < 4; iteration++) {
     let projected = false;
     for (const [index, sample] of samples.entries()) {
+      if (sample.oreBit & state.mask) continue; // spent roots are traversable; keep original fixture indices
       const extent = FOOTPRINT_RADIUS + Math.max(sample.radius ?? ORE_RADIUS, sample.radiusX ?? 0, sample.radiusZ ?? 0);
       if (Math.abs(sample.x - state.x) > extent || Math.abs(sample.z - state.z) > extent) continue;
       if (sample.kind === "rock" && wheelFloor > sample.top + SKIN) continue;

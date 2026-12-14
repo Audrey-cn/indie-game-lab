@@ -497,7 +497,7 @@ function makeCausticMap() {
 
 export function buildCrystalField(scene, { slateMetal }) {
   const crystals = [[0, -3], [-6, -5], [5.8, -6], [6.5, 4.8], [-5.5, 5.9]]
-    .map(([x, z]) => ({ x, z, radius: ORE_RADIUS }));
+    .map(([x, z], index) => ({ x, z, radius: ORE_RADIUS, oreBit: 1 << index }));
   const mineralStyles = crystals.map((_, i) => makeMineralStyle(i, hash));
   // Avoid Three.js `transmission` full-scene double pass; simulate mineral translucency via
   // sheen + clearcoat + tinted inner emissive + Fresnel specular rim (cuts scene draw calls & tris ~50%).
@@ -537,7 +537,9 @@ export function buildCrystalField(scene, { slateMetal }) {
         float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.8);
         float gleam = pow(max(0.0, dot(reflect(-v, n), normalize(vec3(-0.63, 0.56, 0.42)))), 26.0);
         vec3 col = mix(mineralTint * 1.13, vec3(1.16, 1.22, 1.24), gleam + (1.0 - gleam) * 0.26 * fresnel);
-        float alpha = fresnel * 0.58 + gleam * 0.62 + scatter * (0.108 + strata * 0.061);
+        float plane = abs(fract(dot(innerCoord, vec3(.32, 1.4, -.61))) - .5);
+        float facet = 1. - smoothstep(.01, .026 + fwidth(plane), plane);
+        float alpha = fresnel * 0.53 + gleam * 0.77 + scatter * (0.126 + strata * 0.075 + facet * .21);
         gl_FragColor = vec4(col, alpha);
         #include <colorspace_fragment>
       }
@@ -613,6 +615,8 @@ export function buildCrystalField(scene, { slateMetal }) {
     mineral.emissive = new THREE.Color(style.tint);
     mineral.emissiveIntensity = 0.14;
     mineral.roughness = style.roughness;
+    mineral.clearcoatRoughness = style.roughness * 0.27;
+    mineral.ior = 1.56;
     edge.uniforms.mineralTint.value.setHex(style.tint);
     for (const { geometry, x: ox, z: oz, size, bank, yaw, rake } of style.shards) {
       const shard = place(specimen, geometry, mineral, ox, 0.079 + size * 0.319, oz);
@@ -650,7 +654,8 @@ export function buildCrystalField(scene, { slateMetal }) {
     }
     const roof = mineralTop(x, z);
     if (roof !== undefined) boreSurface.y = roof;
-    const bore = createBore(scene, mineral, edge, boreSurface, mineralTop);
+    const bore = createBore(crystalFieldGroup, mineral, edge, boreSurface, mineralTop,
+      { marker, shards, tint: style.tint, height: terrainHeight });
     crystalMeshes.push({ specimen, mineral, patchMaterial, gleam, indicator, boreSurface, bore });
   }
 

@@ -475,10 +475,10 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
   const boomStowRadius = raisedMast.distanceTo(raisedCrosshead);
   // Overlapping multi-axis S-curve ranges replace the stiff 4-stage sequential step-machine,
   // while foldRange stays [0.008, 0.075] so the vertical drill drops the core cleanly into the storage cup before locking.
-  const liftRange = [0.00, 0.42];
-  const slewRange = [0.10, 0.66];
-  const reachRange = [0.14, 0.78];
-  const feedRange = [0.46, 0.96];
+  const liftRange = [0.055, 0.35];
+  const slewRange = [0.115, 0.61];
+  const reachRange = [0.225, 0.80];
+  const feedRange = [0.54, 0.955];
   const foldRange = [0.008, 0.075];
   const { clamp, damp, lerp, smootherstep } = THREE.MathUtils;
   const scanStatus = lenses(0x88eed9, 0.7);
@@ -524,6 +524,7 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
   const mast = makeLink("sampler-mast", 0.20, 0.082);
   const boom = makeLink("sampler-boom", 0.22, 0.072);
   const feed = makeLink("sampler-feed", 0.18, 0.058);
+  feed.rod.name = "sampler-feed-piston";
 
   // High-torque circular planetary servo actuators at each joint
   function hinge(name, radius) {
@@ -610,6 +611,7 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
   drill.add(drillTipMesh);
 
   const gripper = new THREE.Group();
+  gripper.name = "core-retention-jaws";
   const grip = new THREE.Object3D();
   grip.position.y = -0.104;
   gripper.add(grip);
@@ -691,7 +693,7 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
   let spindleSpeed = 0;
   let drillHeat = 0;
   let lidOpen = 0;
-  let animTime = 0;
+  let animTime = 0, latchAngle = HALF_PI;
   let targetHeading = boomStowYaw;
   let currentHeadingSmooth = boomStowYaw;
   let headingVel = 0;
@@ -717,7 +719,7 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     return 30 * t * t * (1 - t) * (1 - t) / (end - start);
   }
 
-  function updateSampler(dt, { active = false, progress = 0, target, mode = "precision", delivering = false, smoothRetract = true } = {}) {
+  function updateSampler(dt, { active = false, progress = 0, target, mode = "precision", delivering = false, releasing = false, smoothRetract = true } = {}) {
     drill.visible = true;
     gripper.visible = false;
     animTime += dt;
@@ -725,7 +727,8 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     const rapid = mode === "rapid";
     if (operating) {
       scanProgress = damp(scanProgress, clamp(progress, 0, 1), 20, dt);
-      scanPoint.copy(candidate);
+      // Reachability stays in chassis space, but the cutter must compensate for suspension travel.
+      assembly.parent.worldToLocal(scanPoint.copy(target));
       const heading = Math.atan2(scanPoint.x - raisedMast.x, raisedMast.z - scanPoint.z);
       const previous = extension < 0.20 ? boomStowYaw : targetHeading;
       const turn = Math.atan2(Math.sin(heading - previous), Math.cos(heading - previous));
@@ -767,7 +770,7 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     const toolStroke = 0.024 * bite;
     const tipClearance = lerp(0.165, 0.012, align) - 0.098 * bite + 0.332 * seal;
     const travelAboveCut = drillTipLength + drillSeat + toolStroke + tipClearance;
-    rover.getWorldQuaternion(inverseVehicle).invert();
+    assembly.parent.getWorldQuaternion(inverseVehicle).invert();
     drillAxis.copy(up).applyQuaternion(inverseVehicle);
     drillAxis.lerp(up, 1 - smootherstep(feedDepth, 0.48, 0.96)).normalize();
     resolvedWrist.copy(scanPoint).addScaledVector(drillAxis, travelAboveCut);
@@ -776,10 +779,14 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     mastPosition.copy(stowedMast).lerp(raisedMast, lift);
     const foldedHeading = Math.atan2(stowedWrist.x - mastPosition.x, mastPosition.z - stowedWrist.z);
     const desiredHeading = lerp(foldedHeading, targetHeading, slew);
+    const substeps = Math.max(1, Math.ceil(dt * 120));
+    const h = dt / substeps;
     if (dt > 0) {
       const springK = 54, damperC = 11.5;
-      headingVel += ((desiredHeading - currentHeadingSmooth) * springK - headingVel * damperC) * dt;
-      currentHeadingSmooth += headingVel * dt;
+      for (let i = 0; i < substeps; i++) {
+        headingVel += ((desiredHeading - currentHeadingSmooth) * springK - headingVel * damperC) * h;
+        currentHeadingSmooth += headingVel * h;
+      }
     } else {
       currentHeadingSmooth = desiredHeading;
       headingVel = 0;
@@ -801,12 +808,15 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     // Subtle 2nd-order inertial smoothing (fades off at high feedDepth AND near stow so both drilling & cup drop stay exact)
     const springBlend = smootherstep(slew, 0.02, 0.18) * (1 - smootherstep(feedDepth, 0.72, 0.96));
     if (dt > 0 && extension > 0.01) {
-      const settleStiff = lerp(75, 190, feedDepth);
-      const settleDamp = lerp(14, 26, feedDepth);
-      wristVel.x += ((wristPosition.x - smoothWrist.x) * settleStiff - wristVel.x * settleDamp) * dt;
-      wristVel.y += ((wristPosition.y - smoothWrist.y) * settleStiff - wristVel.y * settleDamp) * dt;
-      wristVel.z += ((wristPosition.z - smoothWrist.z) * settleStiff - wristVel.z * settleDamp) * dt;
-      smoothWrist.addScaledVector(wristVel, dt);
+      // A loaded return is slightly slower to settle, never a horizontal error at contact.
+      const settleStiff = lerp(delivering ? 68 : 95, 190, feedDepth);
+      const settleDamp = lerp(delivering ? 10.8 : 12.6, 24, feedDepth);
+      for (let i = 0; i < substeps; i++) {
+        wristVel.x += ((wristPosition.x - smoothWrist.x) * settleStiff - wristVel.x * settleDamp) * h;
+        wristVel.y += ((wristPosition.y - smoothWrist.y) * settleStiff - wristVel.y * settleDamp) * h;
+        wristVel.z += ((wristPosition.z - smoothWrist.z) * settleStiff - wristVel.z * settleDamp) * h;
+        smoothWrist.addScaledVector(wristVel, h);
+      }
       wristPosition.lerp(smoothWrist, springBlend);
     } else {
       smoothWrist.copy(wristPosition);
@@ -814,17 +824,14 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     }
 
     // High-frequency mechanical recoil micro-vibration during active cutting
-    const cutting = operating ? align * (1 - seal) * smootherstep(feedDepth, 0.63, 0.98) : 0;
-    if (cutting > 0.02) {
-      const recoilAmp = cutting * (rapid ? 0.0085 : 0.0052);
-      wristPosition.x += Math.sin(animTime * 112) * recoilAmp * 0.45;
-      wristPosition.y += Math.sin(animTime * 148) * recoilAmp;
-      wristPosition.z += Math.cos(animTime * 97) * recoilAmp * 0.45;
-    }
-
+    const cutting = operating ? smootherstep(scanProgress, 0.32, 0.37)
+      * (1 - smootherstep(scanProgress, 0.72, 0.78)) * smootherstep(feedDepth, 0.84, 0.975) : 0;
+    const resistance = cutting * (0.7 + 0.3 * Math.sin(animTime * 31));
+    wristPosition.addScaledVector(drillAxis, Math.sin(animTime * 134) * resistance * (rapid ? 0.0085 : 0.0052));
     // Solve true upward-arching 2-link analytical elbow IK and blend cleanly into stowed posture
     solveElbow(mastPosition, wristPosition, 0.78, ikElbow);
     crossheadPosition.copy(stowedCrosshead).lerp(ikElbow, smootherstep(extension, 0.02, 0.26));
+    crossheadPosition.y += resistance * (0.014 + 0.006 * Math.sin(animTime * 81));
 
     const armYaw = Math.atan2(wristPosition.x - mastPosition.x, mastPosition.z - wristPosition.z);
     poseLink(mast, shoulder, mastPosition, foldedHeading);
@@ -838,13 +845,16 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     wrist.position.copy(wristPosition);
 
     const idleBreath = extension < 0.02 ? Math.sin(animTime * 1.15) * 0.045 : 0;
-    const fold = (1 - smootherstep(extension, ...foldRange)) * HALF_PI;
-    headingAndFold.set(0, -armYaw + idleBreath, fold, "YZX");
+    // Interlock: never fold the spindle through the receiver while the core is still gripped.
+    const fold = delivering ? 0 : (1 - smootherstep(extension, ...foldRange)) * HALF_PI;
+    latchAngle = dt > 0 ? damp(latchAngle, fold, operating ? 38 : 17, dt) : fold;
+    headingAndFold.set(0, -armYaw + idleBreath, latchAngle, "YZX");
     toolAttitude.setFromEuler(headingAndFold);
     wrist.quaternion.setFromUnitVectors(up, drillAxis).multiply(toolAttitude);
 
     drill.position.y = -drillSeat - toolStroke;
-    const nextSpeed = damp(spindleSpeed, (rapid ? 54 : 38) * cutting, 11, dt);
+    const warm = operating ? smootherstep(lift, 0.5, 0.97) * (1 - smootherstep(scanProgress, 0.68, 0.78)) : 0;
+    const nextSpeed = damp(spindleSpeed, (rapid ? 54 : 38) * (0.36 * warm + 0.64 * cutting), 11, dt);
     drill.rotation.y = (drill.rotation.y + (spindleSpeed + nextSpeed) * 0.5 * dt) % TAU;
     spindleSpeed = nextSpeed;
 
@@ -859,6 +869,13 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     scanBeamMat.uniforms.uPower.value = preScan;
     scanBeamMat.uniforms.uSweep.value = animTime * 15;
 
+    // Opposing fingers slide past the bit, close on the core and open only above the receiver.
+    gripper.visible = delivering || (operating && scanProgress > 0.72);
+    if (gripper.visible) {
+      const grip = delivering ? (releasing ? 0 : 1) : smootherstep(scanProgress, 0.74, 0.825);
+      gripper.position.y = -0.090 - toolStroke;
+      for (const [i, jaw] of jaws.entries()) jaw.position.x = (i * 2 - 1) * lerp(0.073, 0.047, grip);
+    }
     // Auto-opening glowing sample storage cup petals while stowing/delivering a core
     const wantLidOpen = delivering || (operating && seal > 0.25) ? 1 : 0;
     lidOpen = damp(lidOpen, wantLidOpen, 12, dt);
@@ -871,6 +888,7 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
   function poseKitArm(target, amount, clamped, caseAttitude) {
     drill.visible = false;
     gripper.visible = true;
+    gripper.position.y = 0;
     scanBeam.visible = false;
     // Crisp hydraulic snap clamp curve on jaws
     const jawClose = Math.pow(clamp(clamped, 0, 1), 0.45);
@@ -909,7 +927,7 @@ function createSampler(rover, { iron, rim, accent, rubber, optics }) {
     extension = 0;
     actuatorVelocity = 0;
     scanProgress = 0;
-    spindleSpeed = 0;
+    spindleSpeed = animTime = 0;
     drillHeat = 0;
     lidOpen = 0;
     targetHeading = boomStowYaw;
@@ -2015,16 +2033,16 @@ export function createLunarRover({ glow } = {}) {
 
   const pivot = new THREE.Vector3();
   let heaveRate = 0, nodRate = 0;
-  function updateSuspension(wheelLoad = [], dt = 0, speed = 0, brake = false, driving = false) {
-    if (!driving) {
+  function updateSuspension(wheelLoad = [], dt = 0, speed = 0, brake = false, driving = false, sampling = false) {
+    if (!driving && !sampling) {
       // Original one-argument callers (including race), reset and precision operations.
       sprung.position.y = sprung.rotation.x = heaveRate = nodRate = 0;
     } else if (dt > 0) {
       const [fl, ml, bl, fr, mr, br] = wheelLoad;
       const pressure = (fl + ml + bl + fr + mr + br) / 6;
-      const impact = THREE.MathUtils.clamp((pressure - 1) * 0.022, -0.012, 0.029);
+      const impact = sampling ? -0.019 : THREE.MathUtils.clamp((pressure - 1) * 0.022, -0.012, 0.029);
       const decel = brake ? THREE.MathUtils.clamp(speed * 0.55, -1, 1) * Math.min(1, pressure) : 0;
-      const tilt = THREE.MathUtils.clamp((fl + fr - bl - br) * 0.0035 - 0.026 * decel, -0.033, 0.033);
+      const tilt = sampling ? -0.004 : THREE.MathUtils.clamp((fl + fr - bl - br) * 0.0035 - 0.026 * decel, -0.033, 0.033);
       // Bounded substeps prevent a slow frame from pumping energy into the springs.
       const duration = Math.min(dt, 0.1);
       const steps = Math.ceil(duration * 120);

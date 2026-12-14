@@ -166,7 +166,7 @@ export function createExpeditionMixer(context, destination = context.destination
 
   function drive({ active = false, speed = 0, throttle = 0, slip = 0, grounded = true, boost = false,
     wheels, roughness = 0, scan = false, scanProgress = 0, rapid = false, engaged = scan,
-    stowing = false } = {}, time = context.currentTime) {
+    stowing = false, observing = false, earth = 0, stored } = {}, time = context.currentTime) {
     const rpm = bounded(Math.abs(speed) / 7.9), load = bounded(Math.abs(throttle));
     const slipAmount = bounded(slip);
     const rough = bounded(roughness);
@@ -202,7 +202,7 @@ export function createExpeditionMixer(context, destination = context.destination
     auger.filter.frequency.setTargetAtTime(780 - drillLoad * 222, time, 0.12);
     const augerLevel = ((rapid ? 0.17 : 0.12) + drillLoad * 0.15) * DRILL_GAIN;
     auger.level.gain.setTargetAtTime(active && cutting ? augerLevel : 0, time, 0.065);
-    music.drive(active, cutting, time, servicing);
+    music.drive(active || observing, cutting, time, servicing, { earth, stored });
   }
 
   function cue(name, time = context.currentTime, strength = 1) {

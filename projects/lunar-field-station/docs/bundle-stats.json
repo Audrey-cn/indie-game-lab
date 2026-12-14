@@ -1,12 +1,12 @@
 {
   "profile": "playable",
   "output": "index.html",
-  "totalBytes": 1947601,
-  "totalMB": 1.857,
-  "gzipBytes": 848674,
-  "gzipKB": 828.8,
+  "totalBytes": 1952967,
+  "totalMB": 1.862,
+  "gzipBytes": 851075,
+  "gzipKB": 831.1,
   "breakdownBytes": {
-    "jsBundleMinified": 1897820,
+    "jsBundleMinified": 1903186,
     "musicBase64": 0,
     "titleVideoBase64": 0,
     "titlePosterBase64": 0,

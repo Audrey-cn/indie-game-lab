@@ -215,6 +215,8 @@ let cargo = null;
 let activeCut = null;
 let clearingCut = -1;
 let storedSamples = 0;
+const earthGaze = new THREE.Vector3();
+let cancelledShotAt = -Infinity;
 let bitEngaged = false;
 const { crystals, crystalMeshes, crystalFieldGroup } = buildCrystalField(scene, sharedMats);
 const fieldSurvey = createLunarSurvey(scene, height);
@@ -378,7 +380,7 @@ const earthObservatory = bindLunarEarthObservatory({
   onOpen() {
     releaseInputs();
     setRadarLegend(false);
-    audio.drive();
+    audio.drive({ observing: true, earth: 1, stored: storedSamples });
     campaignPlus?.markEarthObserved?.();
     if (document.pointerLockElement !== renderer.domElement) return;
     cameraWasLocked = false;
@@ -510,6 +512,16 @@ document.addEventListener("mousemove", event => {
     moveCameraLook(event.movementX, event.movementY);
   }
 });
+function cancelSamplingShot() {
+  if (!activeCut && !cargo && !actionCamera.detail?.startsWith("sample:")) return false;
+  actionCamera.cancel();
+  inputs.delete("KeyE");
+  touchTask = null;
+  if (activeCut) clearingCut = activeCut.index;
+  activeCut = null;
+  cancelledShotAt = performance.now();
+  return true;
+}
 document.addEventListener("pointerlockchange", () => {
   const locked = document.pointerLockElement === renderer.domElement;
   document.body.dataset.cameraLock = String(locked);
@@ -519,7 +531,9 @@ document.addEventListener("pointerlockchange", () => {
   } else if (cameraWasLocked) {
     cameraWasLocked = false;
     cameraUnlockedAt = performance.now();
-    if (!touchDevice && !paused && state.phase === "playing") setPaused(true);
+    // Esc can release pointer lock before or after keydown, depending on the browser.
+    if (!touchDevice && !paused && state.phase === "playing"
+        && cameraUnlockedAt - cancelledShotAt > 240 && !cancelSamplingShot()) setPaused(true);
   }
 });
 document.addEventListener("pointerdown", event => {
@@ -579,6 +593,8 @@ document.addEventListener("keydown", (event) => {
   }
   if (["Escape", "KeyP"].includes(event.code) && state.phase === "playing" && !event.repeat) {
     event.preventDefault();
+    if (event.code === "Escape" && !paused &&
+        (performance.now() - cancelledShotAt < 240 || cancelSamplingShot())) return;
     if (event.code === "Escape" && paused && performance.now() - cameraUnlockedAt < 250) return;
     setPaused(!paused);
     if (!paused) requestCameraLock();
@@ -790,11 +806,12 @@ function begin(mission, playing = true, raceSelect = false) {
   }
   paused = false;
   audioClock = -1;
+  audio.drive();
+  actionCamera.reset();
+  cancelledShotAt = -Infinity;
   if (playing) {
     if (LUNAR_QA && soundEnabled) pendingAudioCues.push("launch");
     void audio.unlock().then(unlocked => { if (unlocked && state.phase === "playing") audio.cue("launch"); });
-  } else {
-    audio.drive();
   }
   const isArcade = mission === "arcade";
   const isExtraction = mission === "extraction";
@@ -1306,12 +1323,14 @@ if (LUNAR_QA) {
       contactLayer: contactPass.ready, contactCasters: contactPass.casterCount,
       paused, audioRunning: audio.running, audioFrame, dustEmissions, trackCoverage: tracks.counts(),
       oreBores: crystalMeshes.map(({ bore }) => bore.radius),
+      oreFractures: crystalMeshes.map(({ bore }) => bore.fracture),
+      oreRemains: crystalMeshes.map(({ bore }) => bore.residue.visible),
       miningChips: miningEffects.chipCount,
       sampleInTransit: miningEffects.core.visible, storedSamples,
       drillTip: getSamplerTip?.(drillTip).toArray(),
       stowingSample: Boolean(cargo),
-      oreGap: Math.min(...crystals.map(sample => oreClearance(state.x, state.z, state.yaw, sample))),
-      fixtureGap: Math.min(...fixtures.map(sample => oreClearance(state.x, state.z, state.yaw, sample))),
+      oreGap: Math.min(...crystals.map(sample => (state.mask & sample.oreBit) ? Infinity : oreClearance(state.x, state.z, state.yaw, sample))),
+      fixtureGap: Math.min(...fixtures.map(sample => (state.mask & sample.oreBit) ? Infinity : oreClearance(state.x, state.z, state.yaw, sample))),
       cameraPosition: camera.position.toArray(),
       cameraDetail: actionCamera.detail, cameraFov: camera.fov,
       cameraOrbit: { yaw: cameraOrbit.yaw, pitch: cameraOrbit.pitch, dragging: cameraLook.isDragging(),
@@ -1335,11 +1354,11 @@ function checkSamplerAccess(index, pose) {
   return canReachSample?.(crystalMeshes[index].boreSurface) ?? true;
 }
 function canAdvanceCut(index, progress) {
-  if (progress < CUT_START || progress >= CUT_END || !getSamplerTip) return true;
+  if (progress < CUT_START || !getSamplerTip) return true;
   const surface = crystalMeshes[index].boreSurface;
   getSamplerTip(drillTip);
   return Math.hypot(drillTip.x - surface.x, drillTip.z - surface.z) < 0.06
-    && drillTip.y < surface.y + 0.12;
+    && (progress >= CUT_END || drillTip.y < surface.y + 0.12);
 }
 function updateMining(dt, target) {
   if (!getSamplerTip || dt <= 0) return;
@@ -1352,13 +1371,15 @@ function updateMining(dt, target) {
     const close = Math.hypot(drillTip.x - target.x, drillTip.z - target.z) < 0.075;
     bitEngaged = scanProgress >= CUT_START && scanProgress < CUT_END && close && drillTip.y < target.y + 0.016;
     if (bitEngaged) {
-      crystalMeshes[scanIndex].bore.record(scanProgress, scanMode);
+      const site = crystalMeshes[scanIndex];
+      const segment = site.bore.record(scanProgress, scanMode);
+      if (segment) miningEffects.shed(target, segment, site.mineral.color.getHex());
       corePosition.copy(drillTip);
       corePosition.y = Math.max(drillTip.y, target.y);
       miningEffects.emit(corePosition, scanMode === "rapid", dt);
     }
     if (scanProgress >= CUT_END) {
-      crystalMeshes[scanIndex].bore.record(CUT_END, scanMode);
+      crystalMeshes[scanIndex].bore.record(scanProgress, scanMode);
       miningEffects.showCore(drillTip, scanMode === "rapid", (scanProgress - CUT_END) / (1 - CUT_END));
     } else miningEffects.core.visible = false;
   } else if (cargo) {
@@ -1368,13 +1389,13 @@ function updateMining(dt, target) {
     if (!cargo.transfer && Math.hypot(drillTip.x - storagePosition.x, drillTip.z - storagePosition.z) < 0.055
         && Math.abs(drillTip.y - storagePosition.y) < 0.18) {
       cargo.transfer = dt;
-      cargo.dropStart = drillTip.clone();
+      cargo.dropOffset = drillTip.clone().sub(storagePosition);
       playCue("sample");
     }
     if (cargo.transfer) {
       cargo.transfer += dt;
       const landing = THREE.MathUtils.smoothstep(cargo.transfer, 0, 0.29);
-      corePosition.copy(cargo.dropStart).lerp(storagePosition, landing);
+      corePosition.copy(storagePosition).addScaledVector(cargo.dropOffset, 1 - landing);
       miningEffects.showCore(corePosition, cargo.mode === "rapid", 1 - landing);
       if (landing >= 1) {
         miningEffects.core.visible = false;
@@ -1383,6 +1404,7 @@ function updateMining(dt, target) {
       }
     } else if (cargo.elapsed > (LUNAR_QA ? 2.3 : 3.8)) {
       miningEffects.core.visible = false;
+      storedSamples++; // graceful recovery if a nonstandard chassis has no aligned cup
       cargo = null;
       playCue("sample");
     } else {
@@ -1452,11 +1474,13 @@ function updateRover(dt, controls) {
     tireContacts[index].mesh.material.opacity = contacting ? 0.4 + acousticWheel.load * 0.52 : 0;
     layContactPatch(tireContacts[index], contact.x, contact.z, cosine, sine);
   }
-  updateSuspension?.(state.wheelLoad, dt, state.speed, controls.brake, state.phase === "playing" && !state.scanHold && !state.buildHold && !cargo);
+  updateSuspension?.(state.wheelLoad, dt, state.speed, controls.brake,
+    state.phase === "playing" && !state.scanHold && !state.buildHold && !cargo, Boolean(state.scanHold || cargo));
   const target = state.scanHold && !cargo ? crystalMeshes[state.scanIndex]?.boreSurface : null;
   if (!construction.update(state.buildStage, state.buildProgress)) {
     updateSampler?.(dt, { active: Boolean(target), progress: state.scanProgress, target,
-      mode: state.scanMode, delivering: Boolean(cargo), smoothRetract: !LUNAR_QA });
+      mode: state.scanMode, delivering: Boolean(cargo), releasing: Boolean(cargo?.transfer),
+      smoothRetract: !LUNAR_QA && clearingCut < 0 });
   }
   updateMining(dt, target);
   if (dt > 0) tracks.flush(dt);
@@ -1473,7 +1497,7 @@ function activeCameraAction() {
     if (cargo) actionFocus.copy(drillTip).lerp(storagePosition, 0.36);
     else actionFocus.copy(ore).lerp(drillTip, state.scanStage === 1 ? 0.36 : 0.56);
     actionFocus.y += cargo ? 0.08 : 0.17;
-    return { key: `sample:${sampleIndex}`, kind: "sample", subject: actionFocus, axisTarget: ore };
+    return { key: `sample:${sampleIndex}`, kind: "sample", subject: actionFocus, axisTarget: ore, resistance: bitEngaged ? 0.9 : 0 };
   }
   if (state.surveyHold && state.surveyIndex >= 0) {
     const { x, z } = SURVEY_SITES[state.surveyIndex];
@@ -1621,7 +1645,10 @@ renderer.setAnimationLoop((now) => {
   const hidden = document.hidden;
   const rawDt = lastFrame === undefined || hidden || paused ? 0 : Math.min((now - lastFrame) / 1000, 0.065);
   lastFrame = now;
-  if (earthObservatory.open) return;
+  if (earthObservatory.open) {
+    if (!hidden && !paused) audio.drive({ observing: true, earth: 1, stored: storedSamples });
+    return;
+  }
   if (document.body.dataset.boot === "ready") {
     const idleTitle = state.phase === "ready" && !LUNAR_QA && !debugOverlay.visible && (hasEmbeddedTitleMedia || (reducedMotionMedia.matches && titleStaticRendered));
     if (hidden || (paused && !redrawPausedScene) || idleTitle) return;
@@ -1676,13 +1703,17 @@ renderer.setAnimationLoop((now) => {
     touchTask = null;
     controls.build = false;
   }
-  if (cargo || (activeCut && state.scanProgress >= CUT_END)) {
+  // Tool stow continues independently. Driver intent always wins, even during core lift.
+  if (cameraDriveIntent && (activeCut || cargo)) cancelSamplingShot();
+  if (cargo) {
+    controls.build = controls.interact = false;
+    controls.blockInteract = true;
+  } else if (activeCut && state.scanProgress >= CUT_END) {
     Object.assign(controls, { throttle: 0, steer: 0, brake: true, boost: false, blockInteract: true, build: false,
-      scan: !cargo && activeCut.mode === "precision", rapid: !cargo && activeCut.mode === "rapid" });
+      scan: activeCut.mode === "precision", rapid: activeCut.mode === "rapid" });
   }
-  const drivingAway = Math.abs(controls.throttle) > 0.08 || Math.abs(controls.steer) > 0.08;
-  if (clearingCut >= 0 || (activeCut && drivingAway)) {
-    Object.assign(controls, { throttle: 0, steer: 0, brake: true, boost: false, blockInteract: true, build: false, scan: false, rapid: false });
+  if (clearingCut >= 0) {
+    Object.assign(controls, { blockInteract: true, build: false, scan: false, rapid: false });
   }
   // Once the gripper starts moving, finish the operation with the parking brake on.
   if (construction.active) Object.assign(controls, {
@@ -1846,7 +1877,9 @@ renderer.setAnimationLoop((now) => {
   }
   const slip = Math.min(1, Math.abs(state.vx * Math.cos(state.yaw) - state.vz * Math.sin(state.yaw)) / 2.2);
   const acousticState = {
-    active: !paused && state.phase === "playing", speed: state.speed, throttle: controls.throttle,
+    active: !paused && !extraction.modalOpen && state.phase === "playing", speed: state.speed, throttle: controls.throttle,
+    earth: THREE.MathUtils.smootherstep(camera.getWorldDirection(earthGaze).dot(earthDirection), 0.91, 0.994),
+    stored: storedSamples,
     slip, grounded: state.grounded, boost: state.boosting, scan: state.scanHold, scanProgress: state.scanProgress,
     rapid: state.scanMode === "rapid", engaged: bitEngaged, stowing: Boolean(cargo),
     wheels: wheelAudio, roughness,
@@ -1874,10 +1907,10 @@ renderer.setAnimationLoop((now) => {
     const recovered = Boolean(state.mask & (1 << i));
     const scanning = !recovered && state.scanHold && state.scanIndex === i;
     const activeBite = scanning && bitEngaged;
-    bore.update(dt);
+    bore.update(dt, recovered, activeBite);
     indicator.material = recovered ? amber : scanning ? ice : slateMetal;
     gleam.intensity = activeBite ? 0.51 + Math.sin(visualTime * 28.0) * 0.15 : scanning ? 0.22 : 0;
-    patchMaterial.opacity = recovered ? 0.009 : scanning ? 0.042 : 0.019;
+    patchMaterial.opacity = recovered ? 0 : scanning ? 0.042 : 0.019;
     if (specimen) {
       if (activeBite) {
         const amp = state.scanMode === "rapid" ? 0.006 : 0.0038;
