@@ -107,9 +107,12 @@ scene.environment = createReflectionEnvironment(renderer);
 scene.environmentIntensity = 0.45;
 
 await bootStep(28, t("烘制月壤、远坡与科研站", "Preparing terrain and the field station"));
-const { ground, tallRockFixtures, sampleRockSupport, lowRockSupports, wheelSurface, applyProceduralSector: applyTerrainSector } = buildLunarTerrain(scene, renderer, camera, sun, { mobile: mobileGraphics });
+const { ground, backdrop, rockField, tallRockFixtures, sampleRockSupport, lowRockSupports, wheelSurface, applyProceduralSector: applyTerrainSector } = buildLunarTerrain(scene, renderer, camera, sun, { mobile: mobileGraphics });
 const regolithOptics = installRegolithOptics(ground.material);
-regolithOptics.setTier(mobileGraphics ? "low" : "high");
+const initialTerrainTier = mobileGraphics ? "low" : "high";
+regolithOptics.setTier(initialTerrainTier);
+backdrop.userData.setTier(initialTerrainTier);
+rockField.userData.clasts?.setTier(initialTerrainTier);
 function applyProceduralSector(seed, biomeIndex) {
   const result = applyTerrainSector(seed, biomeIndex);
   regolithOptics.setBiome(result.biome.id);
@@ -1178,6 +1181,8 @@ function resize() {
 function applyQualityTier(tier) {
   qualityTier = tier;
   regolithOptics.setTier(tier);
+  backdrop.userData.setTier(tier);
+  rockField.userData.clasts?.setTier(tier);
   lighting.setBloomEnabled(tier !== "low");
   lighting.setOcclusionScale?.(tier === "high" ? 0.38 : tier === "balanced" ? 0.32 : 0.26);
   shadowThrottleMs = tier === "low" ? 48 : tier === "balanced" ? 33 : 28;
@@ -1301,6 +1306,7 @@ let lastRadarUpdate = -1;
 let visualTime = 0;
 function setRoverPose(pose, yaw = pose.yaw) {
   rover.position.set(pose.x, pose.y, pose.z);
+  if (rockField.visible) rockField.userData.clasts?.update(pose.x, pose.z);
   rover.rotation.set(pose.pitch, yaw, pose.roll, "YXZ");
 }
 function checkSamplerAccess(index, pose) {

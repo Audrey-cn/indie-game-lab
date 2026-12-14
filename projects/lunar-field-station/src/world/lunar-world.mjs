@@ -166,7 +166,7 @@ export function block(parent, material, width, depth, length, x, y, z, radius = 
 export function buildLunarTerrain(scene, renderer, camera, sun, { mobile = false } = {}) {
   const surface = createLunarSurface(renderer);
   const rimColor = new THREE.Color(0x85817b);
-  addLunarBackdrop(scene, {
+  const backdrop = addLunarBackdrop(scene, {
     arenaRadius: ARENA_RADIUS, camera, groundY: -0.08, rimColor,
     surfaceTexture: surface.map, surfaceNormal: surface.normalMap, surfaceRoughness: surface.roughnessMap,
     surfaceNormalScale: surface.normalScale, sunDirection: sun.position.clone().normalize(),
@@ -200,7 +200,7 @@ export function buildLunarTerrain(scene, renderer, camera, sun, { mobile = false
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const rockField = addEmbeddedRocks(scene, terrainHeight, { arenaRadius: ARENA_RADIUS, playableLimit: ARENA_LIMIT });
+  const rockField = addEmbeddedRocks(scene, terrainHeight, { arenaRadius: ARENA_RADIUS, playableLimit: ARENA_LIMIT, terrain });
   const { tallRockFixtures, sampleRockSupport, lowRockSupports } = rockField.userData;
 
   // Dynamic Procedural Boulder Field for Roguelite Extraction sectors (reuses faceted rock geometry & updates per seed/biome)
@@ -328,7 +328,7 @@ export function buildLunarTerrain(scene, renderer, camera, sun, { mobile = false
   const wheelSurface = (x, z) => terrainHeight(x, z) + (activeTerrainConfig ? 0 : sampleRockSupport(x, z));
 
   return {
-    ground, surface, rockField, tallRockFixtures, sampleRockSupport, lowRockSupports,
+    ground, surface, backdrop, rockField, tallRockFixtures, sampleRockSupport, lowRockSupports,
     wheelSurface, applyProceduralSector, procRockFixtures,
   };
 }

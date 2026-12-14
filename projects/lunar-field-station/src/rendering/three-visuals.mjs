@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { installRegolithOptics } from "./lunar-cinematic.mjs";
+import { STAR_DENSITY, spaceShader, terraceRelief } from "./lunar-deepspace.mjs";
 import earthSurfaceUrl from "../assets/lunar-earth-color.webp";
 import earthCloudUrl from "../assets/lunar-earth-clouds.webp";
 import { fracturedStoneGeometry, peripheralFragments, peripheralTint } from "../world/lunar-surface.mjs";
@@ -34,46 +35,15 @@ const skyFragment = /* glsl */ `
   uniform float cloudReady;
   varying vec2 screenUv;
 
-  float hash(vec3 p) {
-    p = fract(p * 0.318309886 + 0.1);
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-  }
-
-  vec3 stars(vec2 uv, vec2 pixel, float density, float threshold, float salt) {
-    vec2 cell = floor(uv * density);
-    vec3 seed = vec3(cell, salt);
-    float power = hash(seed);
-    vec2 center = 0.19 + 0.62 * vec2(hash(seed + vec3(1.3, 5.8, 2.4)),
-                                     hash(seed + vec3(2.6, 9.3, 6.1)));
-    vec2 toStar = (fract(uv * density) - center) / max(pixel * density, vec2(0.008));
-    float dist = length(toStar);
-    float light = (1.0 - smoothstep(0.15, 1.12, dist)) * pow(power, 14.0) * step(threshold, power);
-    vec3 tint = mix(vec3(0.66, 0.81, 1.0), vec3(1.0, 0.87, 0.71), hash(seed + 7.0));
-    return tint * light;
-  }
+  ${spaceShader}
 
   void main() {
     vec3 ray = normalize(cameraBasis * vec3((screenUv * 2.0 - 1.0) * viewScale, -1.0));
-    vec2 angular = vec2(atan(ray.x, -ray.z), asin(clamp(ray.y, -1.0, 1.0)));
-    // Bound the derivative at the azimuth seam and let a skyward view adapt.
-    // In a short ground exposure the stars remain nearly invisible.
-    vec2 onePixel = clamp(fwidth(angular), vec2(0.0001), vec2(0.022));
     vec3 forward = -cameraBasis[2];
     float fromSun = length(ray - sunDirection);
-    float awayFromSun = smoothstep(0.07, 0.35, fromSun);
-    float highSky = smoothstep(0.055, 0.34, ray.y);
-    float pitchExposure = smoothstep(-0.14, 0.015, forward.y);
-    float skyExposure = highSky * mix(0.28, 1.0, pitchExposure);
-    vec3 sky = vec3(0.00038, 0.00045, 0.00062);
-    if (ray.y > 0.0 && awayFromSun > 0.01) {
-      sky += stars(angular, onePixel, 17.0, 0.978, 9.8) * mix(0.002, 0.021, skyExposure) * awayFromSun;
-      if (skyExposure > 0.016) {
-        sky += stars(angular, onePixel, 58.0, 0.982, 5.3) * (0.018 * skyExposure) * awayFromSun;
-        // Rare hotter catalogue-like points, not an opaque glitter texture.
-        sky += stars(angular, onePixel, 8.0, 0.975, 16.6) * (0.066 * skyExposure) * awayFromSun;
-      }
-    }
+    float awayFromSun = smoothstep(0.065, 0.28, fromSun);
+    float skyExposure = smoothstep(-0.15, 0.25, forward.y);
+    vec3 sky = spaceRadiance(ray, skyExposure, awayFromSun);
 
     // About 0.53° across at 1 AU. The small shoulder represents camera glare.
     float sunEdge = clamp(fwidth(fromSun) * 0.55, 0.0003, 0.0021);
@@ -127,6 +97,7 @@ function createSky(sunDirection) {
   const cameraBasis = new THREE.Matrix3();
   const viewScale = new THREE.Vector2(1, 1);
   const earthReady = { value: 0 };
+  const skyLayers = { value: STAR_DENSITY.high };
   const blueMarble = new THREE.TextureLoader().load(earthSurfaceUrl, () => {
     earthReady.value = 1;
   });
@@ -138,6 +109,7 @@ function createSky(sunDirection) {
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({
       uniforms: {
+        skyLayers,
         cameraBasis: { value: cameraBasis },
         viewScale: { value: viewScale },
         earthDirection: { value: earthDirection },
@@ -155,6 +127,7 @@ function createSky(sunDirection) {
     }),
   );
   mesh.name = "lunar-sky";
+  mesh.userData.setTier = tier => { skyLayers.value = STAR_DENSITY[tier] ?? STAR_DENSITY.high; };
   mesh.frustumCulled = false;
   mesh.renderOrder = -1000;
   mesh.onBeforeRender = (_renderer, _scene, camera) => {
@@ -297,7 +270,8 @@ function craterRelief(side, depth) {
     const rim = THREE.MathUtils.smoothstep(distance, 0.70, 0.98) *
       (1 - THREE.MathUtils.smoothstep(distance, 1.00, 1.31));
     const eroded = 0.68 + 0.26 * Math.sin(u * 3.2 + v * 4.9 + impact.side);
-    relief += impact.rim * rim * eroded - impact.floor * bowl;
+    const terrace = terraceRelief(distance, Math.atan2(v, u), impact.side + impact.depth);
+    relief += impact.rim * rim * eroded - impact.floor * bowl + terrace;
   }
   return relief;
 }
@@ -314,7 +288,12 @@ function terrainHeight(radial, side, depth, scarpRise, bench, graded) {
   const skirt = 0.026 * Math.sin(side * 2.1 - depth * 2.8 + 0.27)
     + surface * (0.009 + 0.023 * massif) + 0.005 * Math.cos(side * 10.2 + depth * 6.7);
   const brokenCrest = detail(side*7.8 + 3.1,depth*6.3) * THREE.MathUtils.smoothstep(massif,0.04,0.39) * 0.018;
-  const native = massif + fault + scarpRise + talusField(side, depth) + craterRelief(side, depth) + skirt + brokenCrest - 0.021;
+  const strike = side * 4.65 + depth * 1.63 + 0.44 * detail(side * 2.12, depth * 1.56);
+  const ridge = (1 - Math.abs(Math.sin(strike))) ** 2;
+  const escarpment = 0.033 * ridge * THREE.MathUtils.smoothstep(massif, 0.08, 0.42)
+    * THREE.MathUtils.smoothstep(detail(side * 1.5, depth * 1.8), -0.16, 0.32);
+  const native = massif + fault + scarpRise + talusField(side, depth) + craterRelief(side, depth)
+    + skirt + brokenCrest + escarpment - 0.021;
   const grade = bench.rise - 0.035 * (depth - bench.depth) + 0.006 * (side - bench.side);
   return nearMask * outerMask * THREE.MathUtils.lerp(native, grade, graded);
 }
@@ -497,7 +476,8 @@ function createTerrain(radius, groundY, awayAngle, { surfaceTexture, surfaceNorm
     roughness: 1,
     metalness: 0,
   })));
-  installRegolithOptics(terrain.material, { distant: true });
+  const optics = installRegolithOptics(terrain.material, { distant: true, sunDirection });
+  terrain.userData.setTier = optics.setTier;
   terrain.name = "lunar-ridges";
   terrain.userData.rings = rings;
   terrain.userData.segments = segments;
@@ -648,7 +628,12 @@ export function addLunarBackdrop(scene, {
     applyDistantShadow,
     relaySites: [[outpostRadius * 1.41, -outpostRadius * 0.91, 0.7], [-outpostRadius * 1.22, outpostRadius * 0.94, 2.4]],
   });
-  backdrop.add(createSky(sun), terrain, createRockField(arenaRadius, awayAngle, terrain), outlands);
+  const sky = createSky(sun);
+  backdrop.userData.setTier = tier => {
+    sky.userData.setTier(tier);
+    terrain.userData.setTier(tier);
+  };
+  backdrop.add(sky, terrain, createRockField(arenaRadius, awayAngle, terrain), outlands);
   scene.add(backdrop);
   return backdrop;
 }
