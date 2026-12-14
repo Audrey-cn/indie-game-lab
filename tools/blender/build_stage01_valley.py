@@ -16,7 +16,7 @@ if "--" not in argv or len(argv[argv.index("--") + 1:]) < 2:
     sys.exit(1)
 
 tex_dir, out_path = argv[argv.index("--") + 1:][:2]
-os.makedirs(os.path.dirname(out_path), exist_ok=True)
+os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 

@@ -152,45 +152,74 @@ function showToast(msg) {
 }
 
 // ===== THREE.JS CEL-SHADED + ACES FILMIC + PMREM + BLOOM RENDERER =====
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+let renderer, scene, camera, composer, bloomPass, sunLight;
+let frameId = null;
 
-const scene = new THREE.Scene();
-// Soft Luminous Studio Environment Reflections for Hunyuan 3D PBR Models!
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.65;
+function showGraphicsError(message) {
+  document.getElementById("app").hidden = true;
+  lobbyScreen.hidden = true;
+  document.getElementById("graphics-message").textContent = message;
+  document.getElementById("graphics-error").hidden = false;
+  const reload = document.getElementById("btn-reload");
+  reload.onclick = () => window.location.reload();
+  reload.focus();
+  if (state) state.phase = "graphics-lost";
+  if (frameId !== null) cancelAnimationFrame(frameId);
+  window.removeEventListener("resize", resize);
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  sfx.setMuted(true);
+}
 
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 220);
+// The environment texture and postprocessing targets need rebuilding too.
+// Offer a clean restart rather than ticking an invisible race after a loss.
+canvas.addEventListener("webglcontextlost", (event) => {
+  event.preventDefault();
+  showGraphicsError("图形连接已中断。请重新加载以返回大厅，当前未完成的挑战将重新开始。");
+});
 
-// Dreamy WitchSpring Bloom Post-Processing Pipeline!
-const composer = new EffectComposer(renderer);
-composer.addPass(new RenderPass(scene, camera));
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.26, 0.52, 0.84);
-composer.addPass(bloomPass);
-composer.addPass(new OutputPass());
+function initGraphics() {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.08;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
-// Warm WitchSpring Lighting + Soft Real-Time Sunlight Shadows!
-const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0x8b74bd, 1.0);
-scene.add(hemiLight);
-const sunLight = new THREE.DirectionalLight(0xfff5d6, 1.4);
-sunLight.position.set(18, 36, 16);
-sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(1024, 1024);
-sunLight.shadow.camera.near = 4;
-sunLight.shadow.camera.far = 110;
-sunLight.shadow.camera.left = -28;
-sunLight.shadow.camera.right = 28;
-sunLight.shadow.camera.top = 28;
-sunLight.shadow.camera.bottom = -28;
-sunLight.shadow.bias = -0.0012;
-scene.add(sunLight);
-scene.add(sunLight.target);
+  scene = new THREE.Scene();
+  // Soft Luminous Studio Environment Reflections for Hunyuan 3D PBR Models!
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.65;
+
+  camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 220);
+
+  // Dreamy WitchSpring Bloom Post-Processing Pipeline!
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.26, 0.52, 0.84);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+
+  // Warm WitchSpring Lighting + Soft Real-Time Sunlight Shadows!
+  const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0x8b74bd, 1.0);
+  scene.add(hemiLight);
+  sunLight = new THREE.DirectionalLight(0xfff5d6, 1.4);
+  sunLight.position.set(18, 36, 16);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.camera.near = 4;
+  sunLight.shadow.camera.far = 110;
+  sunLight.shadow.camera.left = -28;
+  sunLight.shadow.camera.right = 28;
+  sunLight.shadow.camera.top = 28;
+  sunLight.shadow.camera.bottom = -28;
+  sunLight.shadow.bias = -0.0012;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+  resize();
+  window.addEventListener("resize", resize);
+}
 
 function resize() {
   const w = window.innerWidth;
@@ -204,8 +233,6 @@ function resize() {
   camera.fov = isPortrait ? 54 : 42;
   camera.updateProjectionMatrix();
 }
-window.addEventListener("resize", resize);
-resize();
 
 // ===== GAME STATE =====
 let state = null;
@@ -559,7 +586,13 @@ function loadTrack(trackIndex, mode = "tourney", carryTime = 0) {
     scene.remove(kittyRig.root);
     scene.remove(kittyRig.shadow);
   }
-  if (trailMesh) scene.remove(trailMesh);
+  // createRainbowRibbon owns both resources. Do not traverse cached GLB clones.
+  if (trailMesh) {
+    scene.remove(trailMesh);
+    trailMesh.geometry.dispose();
+    trailMesh.material.dispose();
+    trailMesh = null;
+  }
 
   scene.background = new THREE.Color(track.skyTop);
   // Crisp sunlit visibility on Track 1 (pushed fog far back so the whole Sky Garden is crystal clear!)
@@ -1026,7 +1059,7 @@ function tick(ts) {
   }
 
   composer.render();
-  requestAnimationFrame(tick);
+  frameId = requestAnimationFrame(tick);
 }
 
 function updatePhysics(dt) {
@@ -1958,29 +1991,35 @@ document.querySelectorAll('[data-flagship-track]').forEach(button => {
 });
 document.getElementById("btn-cat-go").onclick = () => loadTrack(selectedPracticeTrack, "practice", 0);
 document.getElementById("btn-res-share").onclick = async () => {
-  if (!lastResultCtx) return;
-  showToast("📸 正在生成高清通关战报海报…");
-  const hadShareCat = isCatUnlocked(CATS.find((c) => c.id === "starbell_dream"));
-  lastPoster = await generateClearPoster({ glCanvas: canvas, ...lastResultCtx });
-  document.getElementById("poster-img").src = lastPoster.dataUrl;
+  const result = lastResultCtx;
+  if (!result || resultScreen.hidden) return;
+  showToast("📸 正在生成高清战报海报…");
+  const poster = await generateClearPoster({ glCanvas: canvas, ...result });
+  // A new run or return to the lobby can race the async image encoder.
+  if (lastResultCtx !== result || resultScreen.hidden) return;
+  lastPoster = poster;
+  document.getElementById("poster-img").src = poster.dataUrl;
   posterModal.hidden = false;
-  save.sharedCount = (save.sharedCount || 0) + 1;
+  if (!result.cleared || result.posterCounted) return;
+  result.posterCounted = true;
+  const hadShareCat = isCatUnlocked(CATS.find((c) => c.id === "starbell_dream"));
+  save.sharedCount++;
   writeSave(save);
   if (!hadShareCat) {
-    showToast("🦋 首次生成海报！已解锁限定 SR【幻梦星铃猫】！");
+    showToast("🦋 首次生成通关海报！已解锁限定 SR【幻梦星铃猫】！");
   }
 };
 document.getElementById("btn-poster-share").onclick = async () => {
   if (!lastPoster) return;
-  const shareText = `我在《魔女猫球》冲过了${lastResultCtx?.track?.name || "魔法赛道"}，评级 ${lastPoster.grade}！来试试手机陀螺仪推球！`;
+  const shareText = `我在《魔女猫球》挑战了${lastResultCtx?.track?.name || "魔法赛道"}，评级 ${lastPoster.grade}！来试试手机陀螺仪推球！`;
   try {
     if (navigator.share && lastPoster.file && navigator.canShare && navigator.canShare({ files: [lastPoster.file] })) {
-      await navigator.share({ title: "魔女猫球 · 通关战报", text: shareText, files: [lastPoster.file] });
+      await navigator.share({ title: "魔女猫球 · 本局战报", text: shareText, files: [lastPoster.file] });
       showToast("✅ 已调起系统分享！");
       return;
     }
     if (navigator.share) {
-      await navigator.share({ title: "魔女猫球 · 通关战报", text: shareText, url: location.href });
+      await navigator.share({ title: "魔女猫球 · 本局战报", text: shareText, url: location.href });
       showToast("✅ 已调起系统分享！");
       return;
     }
@@ -2044,12 +2083,23 @@ document.getElementById("btn-mute").onclick = (e) => {
 };
 
 // Boot with Track 0 preview rendered live behind Lobby (clear low-fog sky)!
-const initBuilt = buildTrackScene(TRACKS[0]);
-trackRoot = initBuilt.group;
-dynamicMeshes = initBuilt.dynamicMeshes;
-scene.background = new THREE.Color(TRACKS[0].skyTop);
-scene.fog = new THREE.Fog(TRACKS[0].fogColor, 64, 185);
-scene.add(trackRoot);
-mountTrackModels(initBuilt);
-renderLobby();
-requestAnimationFrame(tick);
+function boot() {
+  try {
+    initGraphics();
+  } catch (error) {
+    console.error("WebGL initialization failed", error);
+    showGraphicsError("此游戏需要 WebGL 2。请开启浏览器硬件加速并重启浏览器，或换用支持 WebGL 2 的设备。");
+    return;
+  }
+  const initBuilt = buildTrackScene(TRACKS[0]);
+  trackRoot = initBuilt.group;
+  dynamicMeshes = initBuilt.dynamicMeshes;
+  scene.background = new THREE.Color(TRACKS[0].skyTop);
+  scene.fog = new THREE.Fog(TRACKS[0].fogColor, 64, 185);
+  scene.add(trackRoot);
+  mountTrackModels(initBuilt);
+  renderLobby();
+  frameId = requestAnimationFrame(tick);
+}
+
+boot();

@@ -1188,19 +1188,32 @@ export const DEFAULT_SAVE = {
 
 export function migrateV3Save(data = {}) {
   const saved = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
-  const result = { ...DEFAULT_SAVE, ...saved, schemaVersion: 3,
-    unlockedCats: [...(saved.unlockedCats || DEFAULT_SAVE.unlockedCats)],
-    clearedTracks: [...(saved.clearedTracks || [])], bestTrackTimes: { ...(saved.bestTrackTimes || {}) } };
-  if (saved.schemaVersion !== 3) {
-    // Old course IDs overlap new IDs at different stage numbers (clockwork,
-    // aurora). Read the original map once, so no result overwrites another.
-    const oldIds = ['academy','garden','honey','mushroom_canyon','gear_outpost',
-      'belfry','clockwork','frost_slide','aurora','sky_finale'];
-    result.bestTrackTimes = {};
-    oldIds.forEach((id, index) => {
-      const time = saved.bestTrackTimes?.[id];
-      if (Number.isFinite(time)) result.bestTrackTimes[TRACKS[index].id] = time;
-    });
+  const result = { ...DEFAULT_SAVE, unlockedCats: [...DEFAULT_SAVE.unlockedCats], clearedTracks: [], bestTrackTimes: {} };
+  const isCat = id => CATS.some(cat => cat.id === id);
+  if (isCat(saved.selectedCat)) result.selectedCat = saved.selectedCat;
+  if (Array.isArray(saved.unlockedCats)) {
+    result.unlockedCats = [...new Set([...result.unlockedCats, ...saved.unlockedCats.filter(isCat)])];
   }
+  if (Array.isArray(saved.clearedTracks)) {
+    result.clearedTracks = [...new Set(saved.clearedTracks.filter(i => Number.isInteger(i) && i >= 0 && i < TRACKS.length))];
+  }
+  for (const key of ['totalStars', 'secretsFound', 'noPopClears', 'sharedCount']) {
+    if (Number.isSafeInteger(saved[key]) && saved[key] >= 0) result[key] = saved[key];
+  }
+  const isTime = value => Number.isFinite(value) && value >= 0;
+  for (const key of ['bestTourneyTime', 'bestSingleRemain']) {
+    if (isTime(saved[key])) result[key] = saved[key];
+  }
+  if (Number.isFinite(saved.mouseSens) && saved.mouseSens >= 0.5 && saved.mouseSens <= 2) {
+    result.mouseSens = saved.mouseSens;
+  }
+
+  // Read from the original map: old and current IDs overlap at different indices.
+  const oldIds = ['academy','garden','honey','mushroom_canyon','gear_outpost',
+    'belfry','clockwork','frost_slide','aurora','sky_finale'];
+  TRACKS.forEach(({ id }, index) => {
+    const time = saved.bestTrackTimes?.[saved.schemaVersion === 3 ? id : oldIds[index]];
+    if (isTime(time)) result.bestTrackTimes[id] = time;
+  });
   return result;
 }

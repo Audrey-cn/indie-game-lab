@@ -8,6 +8,7 @@
     "build": "node scripts/build.mjs",
     "verify:physics": "node scripts/verify-physics.mjs",
     "verify:scenes": "node scripts/verify-scenes.mjs",
+    "verify:resilience": "node --test scripts/verify-resilience.mjs",
     "verify:models": "node scripts/verify-models.mjs",
     "gen:3d": "node scripts/gen-3d-assets.mjs"
   },
