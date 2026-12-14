@@ -76,7 +76,9 @@ export function makeMineralStyle(index, hash) {
       const strataBand = Math.sin(by * 28 - bx * 10 + bz * 11 + index * 1.7) * 0.08;
       const cloudy = Math.sin(bx * 14 + bz * 16 - by * 8) * 0.11;
       const shade = THREE.MathUtils.clamp(0.21 + heightGrad * 0.93 + strataBand + cloudy, 0.12, 1.2);
-      litEdge.setScalar(shade);
+      // Slightly cooler interior inclusions, with neutral light along fresh fracture planes.
+      const growth = Math.abs(Math.sin(by * 19 - bx * 11 + bz * 5));
+      litEdge.setRGB(shade * (0.9 + 0.1 * growth), shade, shade * (1.08 - 0.08 * growth));
       vertexColors.push(litEdge.r, litEdge.g, litEdge.b);
     }
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(vertexColors, 3));

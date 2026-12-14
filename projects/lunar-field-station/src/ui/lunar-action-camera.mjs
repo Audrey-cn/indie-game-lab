@@ -4,9 +4,9 @@ const { clamp, damp, lerp, smootherstep } = MathUtils;
 
 const FRAMINGS = {
   sample: [
-    { angle: 1.03, distance: 1.76, rise: 0.72, fov: 37 },
-    { angle: 0.68, distance: 2.02, rise: 1.10, fov: 38 },
-    { angle: 1.34, distance: 2.24, rise: 0.94, fov: 39 },
+    { angle: 1.29, distance: 2.37, rise: 0.30, fov: 40 },
+    { angle: 1.14, distance: 2.58, rise: 0.41, fov: 39 },
+    { angle: 1.42, distance: 2.45, rise: 0.24, fov: 41 },
   ],
   survey: [
     { angle: 0.98, distance: 2.10, rise: 0.88, fov: 39 },
@@ -37,7 +37,14 @@ export function createLunarActionCamera({ height, blocked, reducedMotion }) {
   let key = null, profile, sinceStart = 0, absent = 0, suppressed = false;
   let handedness = 0, motionTime = 0, speedFraming = 0;
 
+  function cancel() {
+    suppressed = true;
+    frame.mix = 0;
+    frame.detail = null;
+  }
+
   function reset() {
+    suppressed = false;
     key = null;
     profile = null;
     frame.detail = null;
@@ -91,7 +98,10 @@ export function createLunarActionCamera({ height, blocked, reducedMotion }) {
     } else {
       absent += dt;
       suppressed ||= interrupted;
-      if (absent > 0.16 || interrupted) return frame;
+      if (absent > 0.16) {
+        key = profile = null;
+        return frame;
+      }
     }
     if (!profile || suppressed || interrupted) return frame;
 
@@ -104,6 +114,13 @@ export function createLunarActionCamera({ height, blocked, reducedMotion }) {
     const angle = profile.angle + 0.14 * arc;
     const distance = profile.distance * aspectPadding * (1 - 0.09 * arc);
     focus.copy(subject);
+    if (action?.kind === "sample" || key?.startsWith("sample:")) {
+      // Keep the core off-centre and the rover's headlamps inside the frame.
+      focus.x = lerp(axisOrigin.x, subject.x, 0.73);
+      focus.z = lerp(axisOrigin.z, subject.z, 0.73);
+      const load = action?.resistance ?? 0;
+      focus.y += load * (Math.sin(time * 61) + 0.52 * Math.sin(time * 37)) * 0.0034;
+    }
     if (!handedness) {
       // Prefer the illuminated side; stay on the alternate side if a boulder blocks it.
       handedness = Math.sign(15 * outZ + 11.8 * outX) || 1;
@@ -124,5 +141,5 @@ export function createLunarActionCamera({ height, blocked, reducedMotion }) {
     return frame;
   }
 
-  return { apply, reset, get detail() { return frame.detail; } };
+  return { apply, reset, cancel, get detail() { return frame.detail; } };
 }

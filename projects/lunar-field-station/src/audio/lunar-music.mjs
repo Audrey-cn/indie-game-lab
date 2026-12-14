@@ -19,167 +19,183 @@ export async function decodeLunarMusic(context) {
   return context.decodeAudioData(await response.arrayBuffer());
 }
 
+// One original suspended progression. Common tones tie the low pulse, the
+// harmonic glass motif and the orbital strings together as the listener moves.
+const VOICINGS = [
+  [55, 110, 164.81, 246.94, 329.63],
+  [43.65, 110, 174.61, 261.63, 329.63],
+  [65.41, 98, 164.81, 261.63, 293.66],
+  [49, 98, 146.83, 246.94, 293.66],
+];
+
+// A deterministic stereo diffusion tail, generated once per mixer. No recorded
+// music, download, feedback timer or worklet is required by the playable build.
+function orbitalImpulse(ctx) {
+  const length = Math.floor(4.8 * ctx.sampleRate);
+  const ir = ctx.createBuffer(2, length, ctx.sampleRate);
+  let seed = 2089;
+  for (let channel = 0; channel < 2; channel++) {
+    const data = ir.getChannelData(channel);
+    let filtered = 0;
+    for (let i = Math.floor(0.047 * ctx.sampleRate); i < length; i++) {
+      seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+      filtered += 0.38 * (seed / 2147483648 - 1 - filtered);
+      data[i] = filtered * (1 - i / length) ** 3;
+    }
+  }
+  return ir;
+}
+
 export function createLunarMusic(context, bus, buffer) {
-  const gain = context.createGain();
-  gain.gain.value = 0;
-  gain.connect(bus);
-
-  const offlineTrack = buffer && context.createBufferSource();
-  if (offlineTrack) {
-    offlineTrack.buffer = buffer;
-    offlineTrack.loop = true;
-    offlineTrack.playbackRate.value = 0;
-    offlineTrack.connect(gain);
-    offlineTrack.start();
-  }
-  const player = typeof context.createMediaElementSource === "function"
-    ? document.getElementById("lunar-music") : null;
-  let pauseTimer;
-  let connected = false;
-  let enabled = true;
-  let active = false;
-  let playing = false;
-  let drilling = false;
-  let sampling = false;
+  let enabled = true, active = false, session, impulse;
+  let drilling = false, sampling = false, earth = 0, stored = 0;
   let duckUntil = 0;
-  let targetLevel = 0;
 
-  // Zero-byte procedural deep-space lunar ambient synthesizer (used in lean playable bundle when no .m4a is embedded).
-  let synthStarted = false;
-  let synthChimeTimer = null;
-  let synthChordTimer = null;
-  function ensureProceduralSpaceSynth() {
-    if (synthStarted) return;
-    synthStarted = true;
-    const synthBus = context.createGain();
-    synthBus.gain.value = 2.35;
-    const padFilter = context.createBiquadFilter();
-    padFilter.type = "lowpass";
-    padFilter.frequency.value = 1080;
-    padFilter.Q.value = 0.65;
-    synthBus.connect(padFilter).connect(gain);
+  function open(at) {
+    const voices = new Set();
+    const gain = (level, to) => {
+      const node = context.createGain();
+      node.gain.value = level;
+      node.connect(to);
+      return node;
+    };
+    const output = gain(0, bus);
+    const glass = gain(0.67, output);
+    const resonance = gain(0, output);
+    const strings = gain(0, output);
+    let reverb;
+    if (context.createConvolver) {
+      reverb = context.createConvolver();
+      reverb.buffer = impulse ??= orbitalImpulse(context);
+      reverb.connect(gain(0.43, output));
+      glass.connect(reverb);
+      strings.connect(reverb);
+    }
+    const pad = context.createBiquadFilter();
+    pad.type = "lowpass";
+    pad.frequency.value = 660;
+    pad.Q.value = 0.56;
+    pad.connect(output);
 
-    // Slow breathing LFO on the low-pass cutoff for tranquil, cinematic orbital atmosphere.
-    const lfo = context.createOscillator();
-    const lfoDepth = context.createGain();
-    lfo.type = "sine";
-    lfo.frequency.value = 0.085;
-    lfoDepth.gain.value = 420;
-    lfo.connect(lfoDepth).connect(padFilter.frequency);
-    lfo.start();
-
-    // Evolving 4-chord sci-fi space progression (Dm9 -> Bbmaj7 -> Fmaj7 -> Csus4)
-    const chords = [
-      [73.42, 146.83, 220.00, 261.63, 329.63], // Dm9
-      [58.27, 116.54, 174.61, 220.00, 293.66], // Bbmaj7
-      [87.31, 174.61, 220.00, 261.63, 329.63], // Fmaj7
-      [65.41, 130.81, 196.00, 261.63, 293.66], // Csus2/4
-    ];
-    const voiceSpec = [
-      { type: "sine", vol: 0.34, detune: -3 },
-      { type: "triangle", vol: 0.20, detune: 3.5 },
-      { type: "triangle", vol: 0.17, detune: -4.5 },
-      { type: "sine", vol: 0.16, detune: 5.0 },
-      { type: "sine", vol: 0.13, detune: -2.5 },
-    ];
-    const padOscs = voiceSpec.map((v, idx) => {
+    function tone(type, hz, volume, dest, cents = 0, start = at) {
       const osc = context.createOscillator();
-      const vGain = context.createGain();
-      osc.type = v.type;
-      osc.frequency.value = chords[0][idx];
-      osc.detune.value = v.detune;
-      vGain.gain.value = v.vol;
-      osc.connect(vGain).connect(synthBus);
-      osc.start();
-      return osc;
-    });
-
-    let chordIdx = 0;
-    const advanceChord = () => {
-      synthChordTimer = setTimeout(() => {
-        if (playing && context.state === "running") {
-          chordIdx = (chordIdx + 1) % chords.length;
-          const now = context.currentTime;
-          const freqs = chords[chordIdx];
-          for (let i = 0; i < padOscs.length; i++) {
-            padOscs[i].frequency.setTargetAtTime(freqs[i], now, 0.95);
-          }
-        }
-        advanceChord();
-      }, 6400);
-    };
-    advanceChord();
-
-    // Warm audible crystalline lunar piano/bell motifs every 2.8–4.8 seconds while playing.
-    const chimeNotes = [440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
-    let chimeIdx = 0;
-    const scheduleChime = () => {
-      synthChimeTimer = setTimeout(() => {
-        if (playing && context.state === "running") {
-          const now = context.currentTime;
-          const noteFreq = chimeNotes[chimeIdx % chimeNotes.length];
-          chimeIdx = (chimeIdx + 2) % chimeNotes.length;
-          for (const [mult, amp, decay] of [[1, 0.22, 2.9], [2, 0.065, 1.4]]) {
-            const osc = context.createOscillator();
-            const env = context.createGain();
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(noteFreq * mult, now);
-            env.gain.setValueAtTime(0.0001, now);
-            env.gain.linearRampToValueAtTime(amp, now + 0.045);
-            env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
-            osc.connect(env).connect(padFilter);
-            osc.start(now);
-            osc.stop(now + decay + 0.08);
-            osc.onended = () => { osc.disconnect(); env.disconnect(); };
-          }
-        }
-        scheduleChime();
-      }, 2800 + (chimeIdx * 571) % 2100);
-    };
-    scheduleChime();
-  }
-
-  function update(at) {
-    const shouldPlay = active && enabled;
-    const missionLevel = drilling ? 0.033 : sampling ? 0.075 : 0.23;
-    const cueLimit = at < duckUntil ? 0.085 : 0.23;
-    const level = shouldPlay ? Math.min(missionLevel, cueLimit) : 0;
-    if (level !== targetLevel) {
-      gain.gain.setTargetAtTime(level, at, level < targetLevel ? 0.055 : 0.33);
-      targetLevel = level;
+      osc.type = type;
+      osc.frequency.value = hz;
+      osc.detune.value = cents;
+      const env = gain(volume, dest);
+      osc.connect(env);
+      voices.add(osc);
+      osc.onended = () => {
+        voices.delete(osc);
+        osc.disconnect();
+        env.disconnect();
+      };
+      osc.start(start);
+      return { osc, env };
     }
-    if (shouldPlay === playing) return;
-    playing = shouldPlay;
-    if (offlineTrack) offlineTrack.playbackRate.setValueAtTime(playing ? 1 : 0, at);
-    if (!player) {
-      if (playing && !offlineTrack) ensureProceduralSpaceSynth();
-      return;
+
+    const voicesByPitch = [];
+    function layer(note, ratio, type, volume, dest, cents = 0) {
+      const { osc } = tone(type, VOICINGS[0][note] * ratio, volume, dest, cents);
+      voicesByPitch.push({ osc, note, ratio });
     }
-    clearTimeout(pauseTimer);
-    if (!playing) {
-      if (connected) pauseTimer = setTimeout(() => player.pause(), 260);
-      return;
+    if (buffer) {
+      const bed = context.createBufferSource();
+      bed.buffer = buffer;
+      bed.loop = true;
+      bed.connect(output);
+      bed.start(at);
+      voices.add(bed);
+    } else {
+      layer(0, 1, "sine", 0.32, pad);
+      layer(1, 1, "triangle", 0.18, pad, 4);
+      layer(1, 1, "triangle", 0.13, pad, -5);
+      layer(2, 1, "triangle", 0.17, pad, 2.5);
+      layer(4, 1, "sine", 0.071, pad);
+      tone("sine", 0.085, 220, pad.frequency);
     }
-    if (!connected) {
-      const url = musicUrl();
-      if (!url) {
-        ensureProceduralSpaceSynth();
-        return;
+    for (const cents of [-7, 6]) {
+      layer(3, 2, "triangle", 0.13, strings, cents);
+      layer(4, 2, "sine", 0.085, strings, cents * 0.63);
+    }
+    const throb = gain(0.52, resonance);
+    layer(0, 1, "sine", 0.34, throb);
+    layer(1, 1, "triangle", 0.14, throb, -4);
+    tone("sine", 1.57, 0.45, throb.gain);
+
+    function chime(hz, start, volume) {
+      for (const [ratio, decay, amplitude] of [[1, 2.7, volume], [2.008, 1.3, volume * 0.28]]) {
+        const { osc, env } = tone("sine", hz * ratio, 0, glass, 0, start);
+        env.gain.setValueAtTime(0.0001, start);
+        env.gain.linearRampToValueAtTime(amplitude, start + 0.033);
+        env.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+        osc.stop(start + decay + 0.04);
       }
-      player.src = url;
-      context.createMediaElementSource(player).connect(gain);
-      connected = true;
     }
-    void player.play().catch(() => {
-      // The next explicit resume can try again if browser policy blocked playback.
-    });
+
+    let chord = 0, step = 0, nextGlass = at + 3.6;
+    const levels = { pulse: 0, strings: 0, master: 0 };
+    function glide(key, node, target, time, seconds) {
+      if (levels[key] === target) return;
+      levels[key] = target;
+      node.gain.setTargetAtTime(target, time, seconds);
+    }
+    function mix(time, completed) {
+      // Audio time works for both live play and pre-scheduled OfflineAudioContext.
+      const index = Math.floor((time - at) / 8) % VOICINGS.length;
+      if (index !== chord) {
+        chord = index;
+        for (const { osc, note, ratio } of voicesByPitch) {
+          osc.frequency.setTargetAtTime(VOICINGS[chord][note] * ratio, time, 0.7);
+        }
+      }
+      if (completed) {
+        [2, 3, 4].forEach((pitch, i) => chime(VOICINGS[chord][pitch] * 2, time + i * 0.10, 0.18 - i * 0.026));
+        nextGlass = time + 4.8;
+      } else if (time >= nextGlass && !sampling && !drilling) {
+        const voice = [4, 2, 3, 4, 3][step++ % 5];
+        chime(VOICINGS[chord][voice] * (voice === 2 ? 4 : 2), time, 0.125);
+        nextGlass = time + 4.6 + (step * 1.41) % 3;
+      }
+      const target = time < duckUntil ? 0.082 : drilling ? 0.15 : 0.215;
+      glide("master", output, target, time, target < levels.master ? 0.06 : 0.38);
+      glide("pulse", resonance, drilling ? 1 : sampling ? 0.34 : 0, time, 0.16);
+      glide("strings", strings, Math.max(0, Math.min(1, earth)), time, 0.53);
+    }
+    function stop(time) {
+      // Each session owns its wet return. Silence it at the exact pause/mute
+      // boundary, including any scheduled chimes, not only the dry oscillators.
+      output.gain.cancelScheduledValues(time);
+      output.gain.setValueAtTime(0, time);
+      for (const source of voices) source.stop(time);
+      if (time <= context.currentTime) {
+        output.disconnect();
+        reverb?.disconnect();
+      }
+    }
+    return { mix, stop, levels };
   }
 
-  function drive(isActive, isDrilling, at, isSampling = false) {
+  function update(at, completed = false) {
+    if (!enabled || !active) {
+      session?.stop(at);
+      session = null;
+      duckUntil = 0;
+      return;
+    }
+    session ??= open(at);
+    session.mix(at, completed);
+  }
+
+  function drive(isActive, isDrilling, at, isSampling = false, scene = {}) {
+    const nextStored = scene.stored ?? stored;
+    const completed = Boolean(session) && nextStored > stored;
+    stored = nextStored;
     active = isActive;
     drilling = isDrilling;
     sampling = isSampling;
-    update(at);
+    earth = scene.earth ?? 0;
+    update(at, completed);
   }
 
   function duck(at, seconds) {
@@ -192,5 +208,5 @@ export function createLunarMusic(context, bus, buffer) {
     update(at);
   }
 
-  return { drive, duck, setEnabled };
+  return { drive, duck, setEnabled, inspect: () => ({ ...session?.levels }) };
 }
