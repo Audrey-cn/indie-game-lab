@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { softBeam } from "./lunar-hero-assets.mjs";
+import { goldBlanket } from "../rendering/lunar-trim-sheet.mjs";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
@@ -195,6 +197,10 @@ export function createLunarSurvey(scene, height) {
         lens.add(material, revolved(profile), 0, -0.006, 0, TURN);
       }
       lens.add(bronze, cylinder(0.014, 0.015, 0.019, 12), -0.045, -0.013, -0.097, -TURN);
+      lens.add(goldBlanket(), cylinder(0.064, 0.065, 0.042, 24), 0, -0.006, 0.091, TURN);
+      for (const z of [0.126, 0.14, 0.154, 0.168]) {
+        lens.add(anodized, new THREE.TorusGeometry(0.069, 0.003, 4, 24), 0, -0.006, z);
+      }
       lens.finish();
     }
     housing.finish();
@@ -215,15 +221,13 @@ export function createLunarSurvey(scene, height) {
       });
       fx = { rings };
     } else {
-      const fanMat = new THREE.MeshBasicMaterial({
-        color: new THREE.Color().setRGB(0.35, 2.6, 2.3), toneMapped: false, transparent: true, opacity: 0,
-        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-      });
-      const fanGeo = new THREE.ConeGeometry(0.28, 1.35, 16, 1, true);
+      const fanMat = softBeam(new THREE.Color().setRGB(0.31, 1.91, 1.68), true);
+      const fanGeo = new THREE.CylinderGeometry(0.033, 0.28, 1.35, 20, 1, true);
+      // The objective looks along local +Z; positive pitch aims it down at the soil.
       fanGeo.translate(0, -0.675, 0);
-      fanGeo.rotateX(TURN);
+      fanGeo.rotateX(-TURN);
       const fan = new THREE.Mesh(fanGeo, fanMat);
-      fan.position.set(0, 0, -0.14);
+      fan.position.set(0, -0.006, 0.136);
       fan.visible = false;
       articulated.add(fan);
       fx = { fan, fanMat };
@@ -257,7 +261,8 @@ export function createLunarSurvey(scene, height) {
         articulated.rotation.y = station.deployment * (sample - 0.5) * 0.64;
         fx.fan.visible = active && progress > 0.12;
         if (fx.fan.visible) {
-          fx.fanMat.opacity = (0.22 + 0.10 * Math.sin(time * 18)) * station.deployment;
+          fx.fanMat.uniforms.pulseTime.value = time;
+          fx.fanMat.uniforms.gain.value = station.deployment;
         }
       }
     }

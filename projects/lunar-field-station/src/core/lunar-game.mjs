@@ -1,3 +1,4 @@
+import { installRegolithOptics, LUNAR_LENS } from "../rendering/lunar-cinematic.mjs";
 import * as THREE from "three";
 import { earthDirection, LUNAR_SUN_OFFSET } from "../rendering/three-visuals.mjs";
 import { createRoverContactPass } from "../rendering/lunar-contact.mjs";
@@ -73,35 +74,43 @@ const renderer = new THREE.WebGLRenderer({ antialias: !mobileGraphics, powerPref
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.shadowMap.autoUpdate = false;
-renderer.toneMapping = THREE.AgXToneMapping;
-renderer.toneMappingExposure = 1.16;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = LUNAR_LENS.exposure;
 renderer.transmissionResolutionScale = mobileGraphics ? 0.57 : 0.80;
 viewport.append(renderer.domElement);
 const lighting = createLunarLighting(renderer, scene, camera, { mobile: mobileGraphics });
 let mainRenderCalls = 0;
 let redrawPausedScene = true;
 
-const hemi = new THREE.HemisphereLight(0xbcb9bf, 0xc3b6a8, 0.54);
+const hemi = new THREE.HemisphereLight(LUNAR_LENS.skyColor, LUNAR_LENS.groundBounce, LUNAR_LENS.hemisphere);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff3e4, 5.70);
+const sun = new THREE.DirectionalLight(LUNAR_LENS.keyColor, LUNAR_LENS.key);
 sun.position.set(...LUNAR_SUN_OFFSET);
 sun.castShadow = true;
 sun.shadow.mapSize.setScalar(mobileGraphics ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 0.5, far: 42 });
 sun.shadow.bias = -0.00035;
 sun.shadow.normalBias = 0.023;
-lighting.setSun(sun);
+lighting.setSun(sun, { angularRadius: LUNAR_LENS.solarRadius });
 scene.add(sun, sun.target);
 const solarKeyOffset = sun.position.clone();
-const fill = new THREE.DirectionalLight(0xb5c2d7, 0.15);
-fill.position.set(6, 4, 11);
+const fill = new THREE.DirectionalLight(LUNAR_LENS.earthColor, LUNAR_LENS.earthshine);
+fill.position.copy(earthDirection).multiplyScalar(14);
 scene.add(fill);
 
 scene.environment = createReflectionEnvironment(renderer);
 scene.environmentIntensity = 0.45;
 
 await bootStep(28, t("烘制月壤、远坡与科研站", "Preparing terrain and the field station"));
-const { ground, tallRockFixtures, sampleRockSupport, lowRockSupports, wheelSurface, applyProceduralSector } = buildLunarTerrain(scene, renderer, camera, sun, { mobile: mobileGraphics });
+const { ground, tallRockFixtures, sampleRockSupport, lowRockSupports, wheelSurface, applyProceduralSector: applyTerrainSector } = buildLunarTerrain(scene, renderer, camera, sun, { mobile: mobileGraphics });
+const regolithOptics = installRegolithOptics(ground.material);
+regolithOptics.setTier(mobileGraphics ? "low" : "high");
+function applyProceduralSector(seed, biomeIndex) {
+  const result = applyTerrainSector(seed, biomeIndex);
+  regolithOptics.setBiome(result.biome.id);
+  if (result.biome.id === "cryo") sun.color.setHex(LUNAR_LENS.keyColor);
+  return result;
+}
 const ambientActivity = createLunarAmbientActivity(scene, height, { sunlight: solarKeyOffset });
 const sharedMats = createSharedMaterials();
 const { silver, slateMetal, ice, amber, roadMarks } = sharedMats;
@@ -1163,6 +1172,7 @@ function resize() {
 }
 function applyQualityTier(tier) {
   qualityTier = tier;
+  regolithOptics.setTier(tier);
   lighting.setBloomEnabled(tier !== "low");
   lighting.setOcclusionScale?.(tier === "high" ? 0.38 : tier === "balanced" ? 0.32 : 0.26);
   shadowThrottleMs = tier === "low" ? 48 : tier === "balanced" ? 33 : 28;

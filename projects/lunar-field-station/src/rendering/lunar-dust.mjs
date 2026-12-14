@@ -49,7 +49,8 @@ function createFineGrains(particles) {
         float coverage = 1.0 - smoothstep(0.26, 0.50, edge);
         float inRange = 1.0 - smoothstep(12.0, 22.0, grainDepth);
         if (coverage * inRange <= 0.01) discard;
-        gl_FragColor = vec4(vec3(0.53, 0.49, 0.41) * grainLight, coverage * 0.83 * inRange);
+        vec3 fineDust = mix(vec3(0.42,0.45,0.49), vec3(0.57,0.51,0.42), smoothstep(0.27,1.03,grainLight));
+        gl_FragColor = vec4(fineDust * grainLight, coverage * 0.72 * inRange);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }

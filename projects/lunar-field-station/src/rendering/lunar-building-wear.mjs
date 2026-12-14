@@ -101,6 +101,7 @@ export function addBuildingWear(material, tile, profile, dustReach) {
       float ledge = smoothstep(0.18, 0.94, buildingSurface.w);
       float lowerShell = 1.0 - smoothstep(-0.91, 0.06, buildingSurface.w);
       float dust = groundDust * (0.10 + 0.60 * deposition + 0.22 * ledge + 0.10 * lowerShell);
+      dust += groundDust * smoothstep(0.66, 0.83, microWear.r) * (0.08 + 0.36 * deposition);
       dust += seam * (0.09 + 0.16 * deposition) * (1.0 - 0.50 * buildingFinish.w);
       dust = clamp(max(dust * buildingWearProfile.x * (1.0 - 0.43 * bareMetal), terrainSeam * 0.92), 0.0, 1.0);
 

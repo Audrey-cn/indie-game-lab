@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { goldBlanket } from "../rendering/lunar-trim-sheet.mjs";
+import { dressLaunchSite, serviceSkin, softBeam, landingPowderMask } from "../world/lunar-hero-assets.mjs";
 
 const TAU = Math.PI * 2;
 const HALF_PI = Math.PI * 0.5;
@@ -602,8 +604,8 @@ export function createCampaignPlus({
   group.add(sonarRing);
 
   const metalBodyMat = new THREE.MeshStandardMaterial({ color: 0x2c3948, metalness: 0.85, roughness: 0.25 });
-  const darkTitaniumMat = new THREE.MeshStandardMaterial({ color: 0x18212b, metalness: 0.88, roughness: 0.34 });
-  const goldFoilMat = new THREE.MeshStandardMaterial({ color: 0xd9a13b, emissive: 0x6b4408, emissiveIntensity: 0.45, metalness: 0.92, roughness: 0.20 });
+  const darkTitaniumMat = new THREE.MeshStandardMaterial({ color: 0x454b52, metalness: 0.57, roughness: 0.53 });
+  const goldFoilMat = goldBlanket();
   const aeroOrangeMat = new THREE.MeshStandardMaterial({ color: 0xd95b2b, metalness: 0.35, roughness: 0.38 });
   const bodyWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe8eef3, metalness: 0.32, roughness: 0.26 });
   const relicBeaconMat = new THREE.MeshBasicMaterial({
@@ -706,30 +708,10 @@ export function createCampaignPlus({
   rocketPadGroup.add(padBase, blastRing, blastPit);
 
   const padBeaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.2, 1.6, 0.45), toneMapped: false });
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + Math.PI * 0.25;
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.52, 8), metalBodyMat);
-    post.position.set(Math.cos(a) * 2.45, 0.42, Math.sin(a) * 2.45);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), padBeaconMat);
-    bulb.position.y = 0.30;
-    post.add(bulb);
-    rocketPadGroup.add(post);
-  }
 
   // Detailed Red/White Aerospace Lattice Umbilical Gantry Tower
   const towerGroup = new THREE.Group();
   towerGroup.position.set(-2.05, 0.24, 0);
-  const legPositions = [[-0.28, -0.28], [0.28, -0.28], [-0.28, 0.28], [0.28, 0.28]];
-  for (const [lx, lz] of legPositions) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 5.4, 0.08), aeroOrangeMat);
-    leg.position.set(lx, 2.7, lz);
-    towerGroup.add(leg);
-  }
-  for (let lv = 0; lv < 5; lv++) {
-    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.07, 0.66), metalBodyMat);
-    brace.position.y = 0.7 + lv * 1.1;
-    towerGroup.add(brace);
-  }
   const towerBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), padBeaconMat);
   towerBeacon.position.y = 5.55;
   towerGroup.add(towerBeacon);
@@ -757,19 +739,15 @@ export function createCampaignPlus({
   rocketVessel.position.y = 0.42;
 
   // Lower Propellant Stage + Structural Tank Ribs
-  const stage1 = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 2.55, 22), bodyWhiteMat);
+  const tiles = serviceSkin();
+  const stage1 = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 2.55, 22), tiles);
   stage1.position.y = 1.65;
   rocketVessel.add(stage1);
-  for (const ry of [0.55, 1.25, 2.15, 2.88]) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.032, 8, 24), darkTitaniumMat);
-    rib.rotation.x = HALF_PI;
-    rib.position.y = ry;
-    rocketVessel.add(rib);
-  }
+  dressLaunchSite(rocketPadGroup, rocketVessel, towerGroup, darkTitaniumMat, aeroOrangeMat, padBeaconMat);
   // Gold MLI Thermal Interstage Collar + Aero Accent Stripe
   const interstage = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.62, 0.62, 22), goldFoilMat);
   interstage.position.y = 3.22;
-  const upperCabin = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.58, 1.12, 22), bodyWhiteMat);
+  const upperCabin = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.58, 1.12, 22), tiles);
   upperCabin.position.y = 4.08;
   const cockpitViewport = new THREE.Mesh(
     new THREE.BoxGeometry(0.38, 0.16, 0.12),
@@ -781,32 +759,6 @@ export function createCampaignPlus({
   const noseTip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.42, 12), darkTitaniumMat);
   noseTip.position.y = 6.18;
   rocketVessel.add(interstage, upperCabin, cockpitViewport, noseFairing, noseTip);
-
-  // 4 Sculpted Swept Delta Fins + Attitude Thruster Pods + 4 Landing Struts
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU;
-    const finGroup = new THREE.Group();
-    finGroup.rotation.y = a;
-    const finBlade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.25, 0.68), darkTitaniumMat);
-    finBlade.position.set(0, 0.92, 0.82);
-    finBlade.rotation.x = 0.24;
-    const finAccent = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.72, 0.12), aeroOrangeMat);
-    finAccent.position.set(0, 0.96, 1.12);
-    finAccent.rotation.x = 0.24;
-    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.95, 8), metalBodyMat);
-    strut.position.set(0, 0.36, 0.85);
-    strut.rotation.x = -0.52;
-    finGroup.add(finBlade, finAccent, strut);
-    rocketVessel.add(finGroup);
-  }
-
-  // 3-Bell Clustered Main Engine Skirt
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * TAU;
-    const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.25, 0.44, 14), darkTitaniumMat);
-    bell.position.set(Math.cos(a) * 0.26, 0.18, Math.sin(a) * 0.26);
-    rocketVessel.add(bell);
-  }
 
   // Multi-Layer Volumetric Exhaust Plume (White-Hot Core + Cyan Mach Diamond + Golden Outer Cone)
   const rocketPlumeGroup = new THREE.Group();
@@ -855,7 +807,7 @@ export function createCampaignPlus({
   // 5. ORBITAL DROP-IN INTRO VFX (Downward Retro-Plumes + Touchdown Dust Ring)
   // =========================================================================
   const dropDustMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(1.4, 2.4, 2.4), toneMapped: false,
+    color: 0xc9bdae, alphaMap: landingPowderMask(), toneMapped: false,
     transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   });
   const dropDustRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 1.35, 36), dropDustMat);
@@ -863,10 +815,7 @@ export function createCampaignPlus({
   dropDustRing.visible = false;
   group.add(dropDustRing);
 
-  const retroMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color().setRGB(1.1, 3.0, 3.4), toneMapped: false,
-    transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
+  const retroMat = softBeam(new THREE.Color().setRGB(0.71, 1.26, 1.63));
   const retroPlumes = new THREE.Group();
   retroPlumes.visible = false;
   for (const [rx, rz] of [[-0.62, -0.75], [0.62, -0.75], [-0.62, 0.75], [0.62, 0.75]]) {

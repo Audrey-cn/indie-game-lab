@@ -349,7 +349,7 @@ const outputFragment = /* glsl */ `
       float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
       // A visible sunlit surface mostly keeps its direct term. Crevices in
       // shade lose a larger fraction of their available indirect light.
-      float contactStrength = mix(0.87, 0.43, smoothstep(0.045, 0.46, luminance));
+      float contactStrength = mix(0.72, 0.35, smoothstep(0.032, 0.41, luminance));
       color *= mix(1.0, ao, contactStrength);
     }
     if (debugView == 1) {
@@ -469,7 +469,7 @@ export function createLunarLighting(renderer, scene, camera, { mobile = false } 
     uniforms: { source: { value: bloomA.texture }, stepUV: { value: new THREE.Vector2() } },
   }));
   const outputPass = new FullScreenQuad(new THREE.ShaderMaterial({
-    name: "Depth-aware AO + HDR Bloom composite and AgX output",
+    name: "Depth-aware AO + HDR Bloom composite and ACES output",
     vertexShader: screenVertex, fragmentShader: outputFragment,
     depthTest: false, depthWrite: false,
     uniforms: {

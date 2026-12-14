@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
+import { goldBlanket } from "../rendering/lunar-trim-sheet.mjs";
+import { createHardwareBatch } from "./lunar-field-details.mjs";
+import { makeEquipmentFinish, photovoltaicCell } from "../rendering/lunar-equipment-finish.mjs";
 
 export const RELAY_SITE = { x: 13.2, z: -14.0, radius: 1.95 };
 
@@ -57,7 +59,7 @@ export function createRelay(scene, height, site = RELAY_SITE) {
   scene.add(station);
   const shell = makeEquipmentFinish(0xa3a093, "paint", 23);
   const frame = makeEquipmentFinish(0x453f37, "anodized", 43);
-  const panel = material(0x22324a, 0.31, 0.59);
+  const panel = photovoltaicCell();
   const locks = material(0xa87b3c, 0.51, 0.42);
   const signal = new THREE.MeshStandardMaterial({
     color: 0xc0d5b5, emissive: 0xc0d5b5, emissiveIntensity: 0, roughness: 0.43,
@@ -97,17 +99,29 @@ export function createRelay(scene, height, site = RELAY_SITE) {
   assembly.add(antenna);
   const reflectorFinish = shell.clone();
   reflectorFinish.side = THREE.DoubleSide;
-  const dish = part(antenna, new THREE.SphereGeometry(0.265, 23, 10, 0, Math.PI * 2, 0, 0.91), reflectorFinish, 0, 0, 0);
+  const profile = Array.from({ length: 9 }, (_, i) => {
+    const r = 0.21 * i / 8;
+    return new THREE.Vector2(r, r * r / (4 * 0.22));
+  });
+  const dish = part(antenna, new THREE.LatheGeometry(profile, 24), reflectorFinish, 0, 0, 0.06);
   dish.rotation.x = Math.PI / 2;
-  member(antenna, frame, [0, 0, 0], [0, 0, 0.28], 0.009);
+  const feed = createHardwareBatch(antenna);
+  feed.strut(frame, [0, 0, 0], [0, 0, 0.06], 0.024);
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2 * Math.PI / 3;
+    feed.strut(frame, [0.205 * Math.cos(a), 0.205 * Math.sin(a), 0.108], [0, 0, 0.28], 0.005);
+  }
+  feed.strut(frame, [0, 0, 0.25], [0, 0, 0.28], 0.031, 0.015);
+  feed.finish();
   part(antenna, new THREE.SphereGeometry(0.023, 8, 6), locks, 0, 0, 0.285);
   const wings = [-1, 1].map(sign => {
     const hinge = new THREE.Group();
     hinge.position.set(sign * 0.16, 0.28, 0);
     assembly.add(hinge);
     casing(hinge, frame, [0.41, 0.031, 0.30], [sign * 0.205, 0, 0], 0.009);
-    for (let i = 0; i < 5; i++) casing(hinge, panel, [0.072, 0.005, 0.264],
-      [sign * (0.045 + i * 0.08), 0.018, 0], 0.002);
+    const strips = createHardwareBatch(hinge);
+    for (let i = 0; i < 5; i++) strips.box(panel, sign * (0.045 + i * 0.08), 0.018, 0, 0.072, 0.005, 0.264);
+    strips.finish();
     return hinge;
   });
   let displayed = 0;
@@ -159,9 +173,7 @@ export function createObservatory(scene, height, site = OBSERVATORY_SITE) {
 
   const dustedWhite = makeEquipmentFinish(0xb7afa0, "paint", 71);
   const equipment = makeEquipmentFinish(0x444e53, "anodized", 46);
-  const darkGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x1f3244, roughness: 0.33, metalness: 0.46, clearcoat: 0.55,
-  });
+  const darkGlass = photovoltaicCell();
   const rail = material(0xa98d5e, 0.54, 0.58);
   const bezel = makeEquipmentFinish(0x777779, "aluminum", 94);
   const baffle = material(0x151921, 0.77, 0.14);
@@ -206,7 +218,7 @@ export function createObservatory(scene, height, site = OBSERVATORY_SITE) {
   const tube = part(column, new THREE.CylinderGeometry(0.040, 0.048, 0.55, 12), dustedWhite, 0, 0.408, 0);
   const lidar = new THREE.Group();
   payload.add(lidar);
-  casing(lidar, rail, [0.31, 0.22, 0.26], [0, 0.112, 0], 0.034);
+  casing(lidar, goldBlanket(), [0.31, 0.22, 0.26], [0, 0.112, 0], 0.034);
   casing(lidar, dustedWhite, [0.34, 0.084, 0.286], [0, 0.245, -0.014], 0.027);
   for (const [lensX, diameter] of [[-0.070, 0.098], [0.062, 0.081]]) {
     const r = diameter / 2;

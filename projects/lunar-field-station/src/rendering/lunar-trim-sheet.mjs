@@ -174,7 +174,7 @@ export function getAerospaceTrimSheet() {
   // Extract grayscale height array for normal map generation
   const hPixels = hctx.getImageData(0, 0, size, size).data;
   const heights = new Uint8Array(size * size);
-  for (let i = 0; i < heights.length; i++) heights[i] = hPixels[i * 4];
+  for (let i = 0; i < heights.length; i++) heights[i] = hPixels[((size - 1 - Math.floor(i / size)) * size + i % size) * 4];
 
   const map = new THREE.CanvasTexture(albedoCanvas);
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
@@ -189,4 +189,44 @@ export function getAerospaceTrimSheet() {
 
   cachedTrim = { map, normalMap, roughnessMap };
   return cachedTrim;
+}
+
+// One reusable embossed blanket. Periodic triangular folds have broad facets
+// and narrow creases; tiny phase offsets keep the gold from reading as stripes.
+let blanket;
+export function goldBlanket() {
+  if (blanket) return blanket;
+  const size = 128, relief = new Uint8Array(size * size);
+  const fold = t => Math.abs(Math.sin(t));
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = x * Math.PI * 2 / size, v = y * Math.PI * 2 / size;
+    const warp = Math.sin(u * 3 - v) + Math.cos(v * 4 + u) * 0.7;
+    relief[y * size + x] = Math.round(
+      100 * fold(3 * u + v + warp) + 63 * fold(4 * v - 2 * u + 1.4 * Math.cos(u + v))
+      + 22 * fold(12 * u - 8 * v + 3 * warp) + 13 * fold(15 * v + 11 * u - warp));
+  }
+  blanket = new THREE.MeshPhysicalMaterial({
+    name: "Crimped gold MLI", color: 0xe2a243, metalness: 0.79, roughness: 0.36,
+    normalMap: buildNormalFromHeight(relief, size, 1.08), anisotropy: 0.61, anisotropyRotation: 0.27,
+  });
+  return blanket;
+}
+
+let caution;
+export function cautionTape() {
+  if (caution) return caution;
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 32;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#f1b64e";
+  ctx.fillRect(0, 0, 128, 32);
+  ctx.fillStyle = "#272825";
+  ctx.transform(1, 0, -0.65, 1, 0, 0);
+  for (let x = 0; x < 160; x += 32) ctx.fillRect(x, 0, 16, 32);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  caution = new THREE.MeshStandardMaterial({ map, metalness: 0.16, roughness: 0.63 });
+  return caution;
 }

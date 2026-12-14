@@ -106,3 +106,28 @@ export function makeEquipmentFinish(color, kind = "paint", seed = 9) {
     roughnessMap: finish.packed, metalnessMap: finish.packed, bumpMap: finish.packed, bumpScale: profile.relief,
   });
 }
+
+// Cell fingers and two busbars share a mipmapped texture across all racks.
+// The same mask brightens the silver contacts and drives their reflectance.
+let cellFinish;
+export function photovoltaicCell() {
+  if (cellFinish) return cellFinish;
+  const data = new Uint8Array(SIZE * SIZE * 4);
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = 4 * (y * SIZE + x);
+    const edge = Math.min(x, y, SIZE - x - 1, SIZE - y - 1);
+    const bar = Math.abs(x % 96 - 48) < 2;
+    const finger = y % 12 === 5;
+    const blue = 69 + 20 * noise(x / 35, y / 29, 13) + 8 * random(x, y, 14);
+    data[i] = edge < 3 ? 14 : bar ? 142 : finger ? 79 : 21;
+    data[i + 1] = edge < 3 ? 23 : bar ? 162 : finger ? 100 : blue * 0.51;
+    data[i + 2] = edge < 3 ? 38 : bar ? 181 : finger ? 126 : blue;
+    data[i + 3] = 255;
+  }
+  const map = texture(data, true);
+  cellFinish = new THREE.MeshPhysicalMaterial({
+    name: "Silicon photovoltaic cells", map, metalnessMap: map, metalness: 1,
+    roughness: 0.26, clearcoat: 0.57, clearcoatRoughness: 0.14,
+  });
+  return cellFinish;
+}

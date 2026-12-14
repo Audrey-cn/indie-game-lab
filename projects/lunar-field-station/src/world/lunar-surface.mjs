@@ -306,11 +306,11 @@ export function createLunarSurface(renderer) {
       const feldspar = THREE.MathUtils.smoothstep(stoneDye[i], 3, 20) * clast;
       relief[i] = broad * 0.51 + lobes * 0.40 + sand * (0.19 + 0.17 * packing)
         + grains * (0.10 + 0.10 * packing) + micrograin * 0.064 + grits[i];
-      const shade = 198 + (broad - 0.5) * 24 + (lobes - 0.5) * 18
+      const shade = 196 + (broad - 0.5) * 24 + (lobes - 0.5) * 18
         + (sand - 0.5) * 15 + (grains - 0.5) * 12 + micrograin * 13 + stoneDye[i]
         + 10 * (dust - 0.5) * (1 - 0.74 * clast);
       const warmth = 8.4 * (dust - 0.32) + 3.0 * glass - 2.0 * feldspar;
-      const roughness = 243 + dust * 8 - clast * 21 - glass * 44 + (hash(x, y, 15) - 0.5) * 12;
+      const roughness = 239 + dust * 11 - clast * 27 - glass * 51 + (hash(x, y, 15) - 0.5) * 12;
       const p = i * 4;
       colorPixels[p] = shade + warmth;
       colorPixels[p + 1] = shade + 0.12 * warmth;

@@ -124,7 +124,7 @@ void main() {
     return;
   }
 
-  if (r2 > 1.075) {
+  if (r2 > 1.20) {
     fragColor = vec4(0.0);
     return;
   }
@@ -135,7 +135,8 @@ void main() {
   float day = u * uSun.x + v * uSun.y + n * uSun.z;
   float atmosphereDay = 0.1 + 0.9 * smoothstep(-0.14, 0.52, day);
   float airPath = exp(-abs(r - 0.9995) * 113.0);
-  float glow = airPath * atmosphereDay;
+  float rayleighOuter = exp(-max(0.0, r-1.0)*46.0) * smoothstep(0.974,1.005,r);
+  float glow = (airPath + rayleighOuter*0.28) * atmosphereDay;
   float airAlpha = glow * (r < 1.0 ? 0.45 : 0.42);
   float alpha = diskCoverage + (1.0 - diskCoverage) * airAlpha;
   if (alpha < 0.001) {
@@ -159,6 +160,8 @@ void main() {
 
   vec3 surfaceLinear = vec3(0.0);
   float coverage = 0.0;
+  float cloudShadow = 0.0;
+  float cloudRelief = 0.0;
   if (r < 1.002) {
     vec2 clampedUV = clamp(mapUV, vec2(0.001), vec2(0.999));
     surfaceLinear = toLinear(texture(uSurface, clampedUV).rgb);
@@ -185,13 +188,18 @@ void main() {
       float diffuseBreath = 0.28 + 0.14 * sin(uTime * 0.65 + mapUV.x * 8.0 + mapUV.y * 6.0);
       float cloudBrightness = clamp(mix(baseCloud, max(baseCloud, highWisps * 1.06), diffuseBreath), 0.0, 1.0);
       coverage = smoothstep(0.11, 0.90, cloudBrightness) * 0.91;
+      vec2 sunOffset = vec2(uSun.x,-uSun.y)*0.010;
+      float shiftedCloud = texture(uClouds, clamp(cloudUV1+sunOffset,0.002,0.998)).r;
+      cloudShadow = smoothstep(0.17,0.80,shiftedCloud);
+      cloudRelief = (baseCloud-shiftedCloud) * smoothstep(-0.10,0.45,day);
     }
   }
 
   float cloudLight = 0.024 + 0.89 * pow(smoothstep(-0.045, 0.91, day), 0.55);
-  float land = light * (1.0 - coverage * 0.32);
-  vec3 lit = mix(surfaceLinear * land, vec3(0.92, 0.96, 1.0) * cloudLight, coverage)
-    + coolHaze * vec3(0.024, 0.046, 0.088)
+  float land = light * (1.0 - cloudShadow * 0.25);
+  float terminator = exp(-abs(day-0.028)*18.0) * smoothstep(-0.15,0.003,day);
+  vec3 lit = mix(surfaceLinear * land, vec3(0.92, 0.96, 1.0) * max(0.0,cloudLight + cloudRelief*0.34), coverage)
+    + vec3(0.083,0.030,0.010)*terminator + coolHaze * vec3(0.024, 0.046, 0.088)
     + glow * vec3(0.026, 0.068, 0.168);
 
   vec3 finalLinear = lit * diskAlpha + vec3(0.055, 0.13, 0.24) * atmosphereAlpha;

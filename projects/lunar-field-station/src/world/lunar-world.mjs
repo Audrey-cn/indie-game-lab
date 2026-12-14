@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { addLunarBackdrop, LUNAR_SUN_OFFSET } from "../rendering/three-visuals.mjs";
-import { makeEquipmentFinish } from "../rendering/lunar-equipment-finish.mjs";
+import { addArrayTruss, addCagedLamp } from "./lunar-hero-assets.mjs";
+import { createHardwareBatch } from "./lunar-field-details.mjs";
+import { makeEquipmentFinish, photovoltaicCell } from "../rendering/lunar-equipment-finish.mjs";
 import { ORE_RADIUS } from "../simulation/lunar-collision.mjs";
 import { createBore } from "./lunar-mining.mjs";
 import { makeMineralStyle } from "./lunar-mineral-styles.mjs";
@@ -13,7 +15,7 @@ export const ARENA_RADIUS = 37.4;
 export const LUNAR_BIOMES = [
   { id: "basalt", name: "南极玄武灰", nameEn: "Mare Basalt", slate: 0x5e5b57, ash: 0x9d988f, rim: 0x85817b, sun: 0xfff3de, rock: 0x67635c },
   { id: "ferric", name: "铁锈赤峡", nameEn: "Ferric Rust Ridge", slate: 0x624336, ash: 0xb88160, rim: 0x9a6a50, sun: 0xffd5a4, rock: 0x765140 },
-  { id: "cryo", name: "永夜冰晶盆地", nameEn: "Cryo-Ice Basin", slate: 0x415668, ash: 0x9ab9cf, rim: 0x7795aa, sun: 0xdff2ff, rock: 0x586e80 },
+  { id: "cryo", name: "永夜冰晶盆地", nameEn: "Cryo-Ice Basin", slate: 0x415668, ash: 0x9ab9cf, rim: 0x7795aa, sun: 0xdff2ff, rock: 0x65696b },
   { id: "obsidian", name: "硫磺火山裂谷", nameEn: "Volcanic Obsidian", slate: 0x2b2932, ash: 0x756a52, rim: 0x564f44, sun: 0xffdf94, rock: 0x3d3a40 },
 ];
 
@@ -352,25 +354,22 @@ export function buildStationFurniture(scene, { silver, slateMetal, amber, roadMa
   markMesh.instanceMatrix.needsUpdate = true;
   scene.add(markMesh);
 
+  const poles = createHardwareBatch(scene, terrainHeight, false);
   for (const side of [-1, 1]) for (const other of [-1, 1]) {
     const bx = side * (ARENA_LIMIT - 0.55), bz = other * (ARENA_LIMIT - 0.55);
-    const stand = new THREE.Group();
-    stand.position.set(bx, terrainHeight(bx, bz), bz);
-    scene.add(stand);
-    block(stand, slateMetal, 0.63, 0.16, 0.67, 0, 0.08, 0);
-    block(stand, silver, 0.12, 0.78, 0.12, 0, 0.46, 0);
-    block(stand, amber, 0.28, 0.1, 0.28, 0, 0.9, 0);
-    block(stand, slateMetal, 0.32, 0.065, 0.31, 0, 0.98, 0);
-    glow(stand, 0xffb461, 0.48, 0.42, 0, 0.88, 0);
+    const by = terrainHeight(bx, bz);
+    poles.anchor(bx, by, bz, Math.atan2(-side, -other));
+    addCagedLamp(poles, slateMetal, silver, amber);
+    glow(scene, 0xffbc73, 0.66, 0.43, bx, by + 0.89, bz);
   }
+  poles.finish();
 
   const solarRack = new THREE.Group();
   solarRack.position.set(6.9, terrainHeight(6.9, -9.1), -9.1);
   solarRack.rotation.y = -0.42;
   scene.add(solarRack);
-  const solarPlate = new THREE.MeshPhysicalMaterial({
-    color: 0x172a51, metalness: 0.34, roughness: 0.23, clearcoat: 0.69, clearcoatRoughness: 0.11,
-  });
+  const solarPlate = photovoltaicCell();
+  const rack = createHardwareBatch(solarRack);
   const solarCellGeometry = new THREE.BoxGeometry(0.205, 0.014, 0.21);
   const solarBanks = [];
   const solarObstacles = [];
@@ -389,8 +388,16 @@ export function buildStationFurniture(scene, { silver, slateMetal, amber, roadMa
       radius: 0.78,
     });
     block(bank, slateMetal, 1.19, 0.073, 0.97, 0, 0, 0, 0.024);
-    block(solarRack, silver, 0.09, 0.63, 0.11, side * 0.70, 0.33, -0.09, 0.012);
-    block(solarRack, slateMetal, 0.26, 0.08, 0.29, side * 0.70, 0.06, -0.09, 0.014);
+    const back = createHardwareBatch(bank);
+    addArrayTruss(back, silver, 0, 1.19, 0.97, -0.049);
+    back.finish();
+    rack.box(silver, side * 0.70, 0.33, -0.09, 0.09, 0.63, 0.11, 0.012);
+    rack.box(slateMetal, side * 0.70, 0.052, -0.09, 0.36, 0.106, 0.42, 0.014);
+    rack.box(silver, side * 0.70, 0.12, -0.09, 0.23, 0.044, 0.32);
+    rack.strut(slateMetal, [side * 0.54, 0.566, 0], [side * 0.83, 0.566, 0], 0.063);
+    for (const offset of [-0.12, 0.12]) {
+      rack.place(new THREE.CylinderGeometry(0.016, 0.018, 0.026, 6), silver, side * 0.70 + offset, 0.11, 0.067);
+    }
     const solarCells = new THREE.InstancedMesh(solarCellGeometry, solarPlate, 20);
     for (let cell = 0; cell < 20; cell++) {
       alignSolar.position.set((cell % 5 - 2) * 0.225, 0.04, (Math.floor(cell / 5) - 1.5) * 0.226);
@@ -399,6 +406,14 @@ export function buildStationFurniture(scene, { silver, slateMetal, amber, roadMa
     }
     bank.add(solarCells);
   }
+
+  const cable = [[-0.70, 0.09, 0.10], [-0.56, 0.028, 0.24], [-0.19, 0.019, 0.32],
+    [0.14, 0.021, 0.25], [0.51, 0.025, 0.38], [0.70, 0.09, 0.10]].map(([x, y, z]) => {
+    const ground = terrainHeight(6.9 + rackCos * x + rackSin * z, -9.1 - rackSin * x + rackCos * z);
+    return new THREE.Vector3(x, ground - solarRack.position.y + y, z);
+  });
+  rack.place(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cable), 20, 0.014, 6), slateMetal, 0, 0, 0);
+  rack.finish();
 
   const pad = new THREE.Group();
   scene.add(pad);
@@ -433,11 +448,23 @@ export function buildStationFurniture(scene, { silver, slateMetal, amber, roadMa
   receiver.position.set(2.86, terrainHeight(2.86, 0.85), 0.85);
   receiver.rotation.y = -Math.PI / 2;
   scene.add(receiver);
-  block(receiver, slateMetal, 0.41, 0.063, 0.33, 0, 0.037, 0, 0.013);
-  block(receiver, silver, 0.047, 0.96, 0.059, 0, 0.51, 0, 0.007);
-  block(receiver, slateMetal, 0.18, 0.16, 0.104, 0, 0.99, 0.029, 0.015);
-  block(receiver, silver, 0.119, 0.115, 0.016, 0, 1.007, 0.089, 0.004);
-  block(receiver, amber, 0.095, 0.022, 0.018, 0, 0.922, 0.087, 0.003);
+  const terminal = createHardwareBatch(receiver);
+  terminal.place(new THREE.CylinderGeometry(0.161, 0.207, 0.079, 8), slateMetal, 0, 0.041, 0);
+  terminal.box(silver, 0, 0.51, 0, 0.047, 0.96, 0.059, 0.007);
+  terminal.box(slateMetal, 0, 0.232, 0.024, 0.16, 0.196, 0.119, 0.008);
+  terminal.box(silver, 0, 0.235, 0.085, 0.125, 0.149, 0.012);
+  terminal.box(amber, 0, 0.256, 0.094, 0.059, 0.009, 0.008);
+  terminal.box(slateMetal, 0, 0.99, 0.029, 0.18, 0.16, 0.104, 0.015);
+  terminal.box(silver, 0, 1.007, 0.089, 0.119, 0.115, 0.016, 0.004);
+  terminal.box(amber, 0, 0.922, 0.087, 0.095, 0.022, 0.018, 0.003);
+  for (const side of [-1, 1]) {
+    terminal.box(slateMetal, side * 0.064, 1.0, 0.095, 0.012, 0.126, 0.055);
+    for (const sign of [-1, 1]) {
+      terminal.place(new THREE.CylinderGeometry(0.014, 0.018, 0.02, 6), silver, side * 0.091, 0.089, sign * 0.09);
+    }
+  }
+  terminal.finish();
+  glow(receiver, 0xffbe79, 0.21, 0.34, 0, 0.922, 0.109);
   const dataDestination = receiver.localToWorld(new THREE.Vector3(0, 1.004, 0.108));
 
   return { solarBanks, solarObstacles, padRings, dockLights, receiver, dataDestination };
@@ -502,12 +529,15 @@ export function buildCrystalField(scene, { slateMetal }) {
         vec3 v = normalize(towardCamera);
         // Fake interior parallax strata: refracted view vector reveals crystalline growth planes.
         vec3 refr = refract(-v, n, 0.66);
-        vec3 innerCoord = localPos * 14.0 + refr * 1.45;
-        float strata = smoothstep(0.62, 0.96, 0.5 + 0.5 * sin(innerCoord.y * 2.1 + sin(innerCoord.x * 1.3 - innerCoord.z * 1.5)));
+        vec3 innerCoord = localPos * 13.0 + refr * 1.24;
+        float veil = sin(innerCoord.y * 3.1 + sin(innerCoord.x + innerCoord.z));
+        float strata = smoothstep(0.80, 1.0, veil);
+        float depth = smoothstep(-0.32, 0.17, localPos.y);
+        float scatter = depth * (1.0 - smoothstep(0.18, 0.51, localPos.y));
         float fresnel = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.8);
         float gleam = pow(max(0.0, dot(reflect(-v, n), normalize(vec3(-0.63, 0.56, 0.42)))), 26.0);
-        vec3 col = mix(mineralTint * 2.35, vec3(1.22, 1.28, 1.18), gleam);
-        float alpha = fresnel * 0.28 + gleam * 0.36 + strata * 0.14;
+        vec3 col = mix(mineralTint * 1.13, vec3(1.16, 1.22, 1.24), gleam + (1.0 - gleam) * 0.26 * fresnel);
+        float alpha = fresnel * 0.58 + gleam * 0.62 + scatter * (0.108 + strata * 0.061);
         gl_FragColor = vec4(col, alpha);
         #include <colorspace_fragment>
       }
@@ -517,7 +547,7 @@ export function buildCrystalField(scene, { slateMetal }) {
 
   const causticMap = makeCausticMap();
   const regolithRockMat = new THREE.MeshStandardMaterial({
-    color: 0x625d56, roughness: 0.94, metalness: 0.02, flatShading: true,
+    color: 0x38383e, roughness: 0.89, metalness: 0.08, flatShading: true,
   });
   const collarChunkGeo = new THREE.DodecahedronGeometry(1, 0);
   // Batch all 35 natural regolith rock collar chunks across all 5 crystal veins into 1 InstancedMesh.
@@ -526,6 +556,11 @@ export function buildCrystalField(scene, { slateMetal }) {
   collarMesh.receiveShadow = true;
   const collarPose = new THREE.Object3D();
   let collarIdx = 0;
+  const chips = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshStandardMaterial({
+    roughness: 0.26, flatShading: true, metalness: 0.17,
+  }), crystals.length * 7);
+  chips.receiveShadow = true;
+  chips.name = "Peripheral crystal splinters";
 
   const crystalFieldGroup = new THREE.Group();
   crystalFieldGroup.name = "campaign-crystal-field";
@@ -551,7 +586,16 @@ export function buildCrystalField(scene, { slateMetal }) {
       collarPose.scale.set(sx, sx * (0.36 + hash(c + 23, siteIndex) * 0.28), sx * (0.72 + hash(c + 31, siteIndex) * 0.52));
       collarPose.rotation.set(hash(c, 3) * 0.6, theta, hash(c, 7) * 0.5);
       collarPose.updateMatrix();
-      collarMesh.setMatrixAt(collarIdx++, collarPose.matrix);
+      collarMesh.setMatrixAt(collarIdx, collarPose.matrix);
+      // Peripheral splinters never enter the drilling raycast or the obstacle list.
+      const cx = x + Math.cos(theta + 0.19) * (rad + 0.132);
+      const cz = z + Math.sin(theta + 0.19) * (rad + 0.132);
+      collarPose.position.set(cx, terrainHeight(cx, cz) + sx * 0.083, cz);
+      collarPose.scale.set(sx * 0.17, sx * 0.37, sx * 0.19);
+      collarPose.rotation.set(0.43, theta, 0.57 + hash(6 + siteIndex, c));
+      collarPose.updateMatrix();
+      chips.setMatrixAt(collarIdx, collarPose.matrix);
+      chips.setColorAt(collarIdx++, new THREE.Color(style.tint));
     }
 
     const specimen = new THREE.Group();
@@ -611,6 +655,6 @@ export function buildCrystalField(scene, { slateMetal }) {
   }
 
   collarMesh.instanceMatrix.needsUpdate = true;
-  crystalFieldGroup.add(collarMesh);
+  crystalFieldGroup.add(collarMesh, chips);
   return { crystals, crystalMeshes, crystalFieldGroup };
 }
