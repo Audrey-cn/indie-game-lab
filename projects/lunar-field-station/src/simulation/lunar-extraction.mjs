@@ -151,8 +151,19 @@ function defaultProfile() {
     levels: { cargo: 1, engine: 1, drill: 1, battery: 1 },
     bountyStats: { crits: 0, maxCombo: 1, bestWave: 1 },
     claimedBounties: [],
+    pendingOfflineYield: 0,
     lastTimestamp: Date.now(),
   };
+}
+
+// Capture once on load: any later save (including race rewards) advances lastTimestamp.
+function pendingSolarYield(raw, now) {
+  const previous = Number.isSafeInteger(raw.pendingOfflineYield) ? Math.max(0, raw.pendingOfflineYield) : 0;
+  const last = Number.isSafeInteger(raw.lastTimestamp) && raw.lastTimestamp >= 0 ? raw.lastTimestamp : now;
+  const minutes = Math.max(0, Math.min(180, Math.floor((now - last) / 60000)));
+  const battery = raw.levels?.battery;
+  const level = Number.isInteger(battery) && battery >= 1 && battery <= 5 ? battery : 1;
+  return Math.min(260, previous + minutes * (12 + level * 4));
 }
 
 function loadProfile() {
@@ -170,6 +181,7 @@ function loadProfile() {
     return {
       ...base,
       ...raw,
+      pendingOfflineYield: pendingSolarYield(raw, base.lastTimestamp),
       chassis,
       unlockedChassis,
       unlockedSkins,
@@ -760,7 +772,7 @@ function injectExtractionStyles() {
   document.head.append(style);
 }
 
-export function createExtractionMode({ scene, camera, height, t, onThrusterTheme, onChassisChange, onHitStop, onPauseChange, onRestartRun, onExitMenu, onJuice, onSectorTerrain }) {
+export function createExtractionMode({ scene, camera, height, t, isPlaying = () => true, onThrusterTheme, onChassisChange, onHitStop, onPauseChange, onRestartRun, onExitMenu, onJuice, onSectorTerrain }) {
   injectExtractionStyles();
   const profile = loadProfile();
   const analytics = [];
@@ -1706,7 +1718,7 @@ export function createExtractionMode({ scene, camera, height, t, onThrusterTheme
   }
 
   function triggerCritAttempt() {
-    if (!active || modalOpen || !activeNode) return false;
+    if (!active || modalOpen || !isPlaying() || !activeNode) return false;
     const pos = 0.5 + 0.5 * Math.sin(needlePhase);
     const inSweet = Math.abs(pos - 0.5) <= sweetHalfWidth();
     if (inSweet) {
@@ -1756,12 +1768,6 @@ export function createExtractionMode({ scene, camera, height, t, onThrusterTheme
         renderAd();
       }
     }, 800);
-  }
-
-  function computeOfflineYield() {
-    const minutes = Math.min(180, Math.floor((Date.now() - profile.lastTimestamp) / 60000));
-    if (minutes < 1) return 0;
-    return Math.min(260, minutes * (12 + profile.levels.battery * 4));
   }
 
   function openRescueModal() {
@@ -1856,7 +1862,15 @@ export function createExtractionMode({ scene, camera, height, t, onThrusterTheme
     modalBackdrop.dataset.layout = "garage";
     onPauseChange?.(true);
     let pendingClaim = extractedCoins;
-    let offlineYield = computeOfflineYield();
+    function claimSolarYield(multiplier) {
+      const amount = profile.pendingOfflineYield * multiplier;
+      if (!amount) return;
+      profile.pendingOfflineYield = 0;
+      profile.coins += amount;
+      saveProfile(profile);
+      track("offline_claim", { amount, multiplier });
+      render();
+    }
     let showLog = false;
     const grade = wave >= 3 || extractedCoins >= 700 ? "S" : wave >= 2 || extractedCoins >= 260 ? "A" : "B";
 
@@ -1889,6 +1903,7 @@ export function createExtractionMode({ scene, camera, height, t, onThrusterTheme
     }
 
     function render() {
+      const offlineYield = profile.pendingOfflineYield;
       const rvRate = profile.rvOffers ? `${Math.round((profile.rvConverts / profile.rvOffers) * 100)}%` : "—";
       const rvIco = profile.noAdsPass ? SVG.vip : SVG.video;
       const curCh = activeChassisDef();
@@ -2062,21 +2077,9 @@ export function createExtractionMode({ scene, camera, height, t, onThrusterTheme
           render();
         });
       });
-      modalBackdrop.querySelector("#ext-off-1x")?.addEventListener("click", () => {
-        profile.coins += offlineYield;
-        track("offline_claim", { amount: offlineYield, multiplier: 1 });
-        offlineYield = 0;
-        saveProfile(profile);
-        render();
-      });
+      modalBackdrop.querySelector("#ext-off-1x")?.addEventListener("click", () => claimSolarYield(1));
       modalBackdrop.querySelector("#ext-off-2x")?.addEventListener("click", () => {
-        runSimulatedRV("offline_solar_2x", () => {
-          profile.coins += offlineYield * 2;
-          track("offline_claim", { amount: offlineYield * 2, multiplier: 2 });
-          offlineYield = 0;
-          saveProfile(profile);
-          render();
-        });
+        if (profile.pendingOfflineYield && adSim.hidden) runSimulatedRV("offline_solar_2x", () => claimSolarYield(2));
       });
       for (const btn of modalBackdrop.querySelectorAll("[data-upgrade]")) {
         btn.addEventListener("click", () => {
