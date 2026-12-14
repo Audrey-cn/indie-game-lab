@@ -125,20 +125,24 @@ export function createLunarDust(scene, height, { sunlight } = {}) {
     const braking = clampUnit(brake);
     const extra = clampUnit(boost);
     const pressing = clampUnit(load);
-    if (dt <= 0 || pressing < 0.02 || speed < 0.28 && drivenSlip < 0.13) return 0;
+    if (dt <= 0 || pressing < 0.02 || (speed < 0.09 && drivenSlip < 0.13)) return 0;
+    // Spin mismatch is strongest just as a loaded wheel breaks traction.
+    const bite = clampUnit(drivenSlip * 8) * (1 - THREE.MathUtils.smoothstep(speed, 0.45, 2.35));
+    const skid = braking * THREE.MathUtils.smoothstep(speed, 0.09, 0.95);
     const looseSurface = (1 - 0.96 * THREE.MathUtils.smoothstep(rockRise, 0.012, 0.060)) * clampUnit(dustiness);
     const rolling = clampUnit(intensity ?? speed / 5.6);
-    const disruption = 0.53 * sliding + 0.58 * drivenSlip + 0.24 * braking + 0.20 * extra;
+    const disruption = Math.min(1.18, 0.69 * sliding + 0.55 * drivenSlip + 0.48 * skid + 0.20 * extra + 0.46 * bite);
     const activity = clampUnit(rolling * 0.87 + disruption) * (0.54 + 0.46 * pressing) * looseSurface;
     const expected = Math.min(dt, 0.075) * activity * (56 + disruption * 101);
     const whole = Math.floor(expected);
     const count = whole + Number(random() < expected - whole);
     if (!count) return 0;
 
-    const forwardX = speed > 0.15 ? vx / speed : -Math.sin(heading);
-    const forwardZ = speed > 0.15 ? vz / speed : -Math.cos(heading);
-    const rightX = -forwardZ;
-    const rightZ = forwardX;
+    // Outboard follows the steering knuckle, not velocity (which flips in reverse).
+    const rightX = Math.cos(heading), rightZ = -Math.sin(heading);
+    const travel = vx * rightZ - vz * rightX < 0 ? -1 : 1;
+    const forwardX = rightZ * travel, forwardZ = -rightX * travel;
+    const scrub = THREE.MathUtils.clamp(vx * rightX + vz * rightZ, -2.2, 2.2);
     const shadowed = height(x + sun.x * 0.62, z + sun.z * 0.62) > y + sun.y * 0.62 + 0.04
       || height(x + sun.x * 1.1, z + sun.z * 1.1) > y + sun.y * 1.1 + 0.04;
     const grade = shadowed ? 0.32 : 1.06;
@@ -146,16 +150,17 @@ export function createLunarDust(scene, height, { sunlight } = {}) {
       const size = 0.0038 + 0.0108 * random() ** 2.1;
       const coarse = random() ** 1.65;
       const offset = (side || 1) * (0.046 + random() * 0.043) + (random() - 0.5) * 0.096;
-      const back = 0.055 + random() * 0.11;
+      const back = (0.055 + random() * 0.11) * (1 - 1.8 * skid);
       // Wheel fenders confine the ejection to low rearward/sideways fans rather than a cloud.
-      const sideways = (side || 1) * (0.19 + 0.67 * random()) * (0.53 + 0.53 * activity)
-        + (random() - 0.5) * (0.39 + disruption * 0.51);
-      const foreAft = speed * (0.18 + 0.35 * random())
-        - (0.50 + 0.13 * speed + disruption * 0.68) * (0.52 + random() * 0.60);
+      const sideways = (side || 1) * (0.19 + 0.67 * random()) * (0.53 + 0.53 * activity + 0.65 * sliding)
+        + (random() - 0.5) * (0.39 + disruption * 0.51) + scrub * 0.38;
+      // A locked wheel pushes a low wedge forward; a spinning one throws back.
+      const foreAft = speed * (0.10 + 0.22 * random()) + skid * (1.13 + speed * 0.19)
+        - (0.50 + 0.13 * speed + disruption * 0.68 + bite * 0.76) * (0.52 + random() * 0.60);
       const launchX = forwardX * foreAft + rightX * sideways;
       const launchZ = forwardZ * foreAft + rightZ * sideways;
-      const lift = 0.17 + rolling * 0.43 + coarse * (0.55 + 0.49 * disruption);
-      const launchY = Math.min(1.40, lift);
+      const lift = 0.16 + rolling * 0.35 + bite * 0.17 + coarse * (0.57 + 0.41 * disruption);
+      const launchY = Math.min(1.32, lift * (1 - 0.30 * skid));
       const sourceX = x - forwardX * back + rightX * offset;
       const sourceZ = z - forwardZ * back + rightZ * offset;
       placeParticle(
@@ -163,7 +168,7 @@ export function createLunarDust(scene, height, { sunlight } = {}) {
         launchX, launchY, launchZ, size, grade * (0.55 + random() * 0.66),
       );
 
-      if (activity > 0.28 && random() < 0.037 + disruption * 0.061) {
+      if (activity > 0.19 && random() < 0.036 + disruption * 0.09) {
         const chipIndex = chipHead++ % CHIP_COUNT;
         chipBounces[chipIndex] = 0;
         const k = chipIndex * 3;

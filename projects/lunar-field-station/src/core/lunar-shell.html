@@ -1407,14 +1407,14 @@
       <p id="brief">驾驶月球车，勘测南极地形或扩建基地。</p>
       <p id="mission-debrief" hidden></p>
       <div class="actions">
-        <button type="button" id="start-campaign" data-l10n="Start expedition">开始完整任务</button>
+        <button type="button" id="start-campaign" data-mode-code="01" data-l10n="Start expedition">开始完整任务</button>
         <button type="button" id="resume" data-l10n="Resume mission" hidden>继续任务</button>
         <button type="button" id="restart" data-l10n="Restart mission" hidden>重新出发</button>
         <button type="button" id="main-menu" data-l10n="Main menu" hidden>返回首页</button>
       </div>
       <nav class="menu-tools" aria-label="游戏菜单" data-l10n-aria-label="Game menu">
-        <button type="button" id="start-extraction" class="utility-button" data-l10n="Roguelite Extraction">深空搜打撤 · 肉鸽远征</button>
-        <button type="button" id="start-race" class="utility-button" data-l10n="Orbital Mag-Lev GP">星际磁吸竞速 · 狂野轨道</button>
+        <button type="button" id="start-extraction" data-mode-code="02" class="utility-button" data-l10n="Roguelite Extraction">深空搜打撤 · 肉鸽远征</button>
+        <button type="button" id="start-race" data-mode-code="03" class="utility-button" data-l10n="Orbital Mag-Lev GP">星际磁吸竞速 · 狂野轨道</button>
         <button type="button" id="settings-open" class="utility-button" data-l10n="Settings">设置</button>
         <button type="button" id="manual-open" class="utility-button" data-l10n="Field manual">操作手册</button>
       </nav>
@@ -1455,7 +1455,7 @@
     <h3 data-l10n="Fabricating and installing equipment">在工作台制造</h3>
     <p id="manual-build" data-l10n="Return to the landing zone with two samples and two survey logs. Stop at the workshop and press R to fabricate and load the kit. Stop at the build site, press R to preview the footing, then press R again to install. Hold E to calibrate the observatory after it powers up. Once the solar station is online, stop there to recharge.">完整任务先带两份晶样和两份勘测记录回着陆区。在工坊停车按 R 制造并装车。到施工点停车，按 R 预览地基，再按 R 启动安装。观测站通电后长按 E 校准。太阳能补给站建成后，停车即可补电。</p>
     <h3 data-l10n="Observing Earth">拍摄地球</h3>
-    <p id="manual-earth" data-l10n="Find the observation point marked by a lilac diamond on the radar. Stop and press E to open the viewfinder. Scroll to zoom and use the side arrows to switch bands or open the wide view. Analyze and download images after capture.">前往雷达浅紫色菱形标出的观测台。停稳后按 E 打开取景器，滚轮变焦，两侧箭头切换波段与地球全景。拍摄后可查看分析并下载照片。</p>
+    <p id="manual-earth" data-l10n="Find the observation point marked as the observation site on the radar. Stop and press E to open the viewfinder. Scroll to zoom and use the side arrows to switch bands or open the wide view. Analyze and download images after capture.">前往雷达标出的地球观测台。停稳后按 E 打开取景器，滚轮变焦，两侧箭头切换波段与地球全景。拍摄后可查看分析并下载照片。</p>
     <form method="dialog" class="manual-actions">
       <button type="button" id="guide-toggle" class="utility-button" aria-pressed="true">随行引导开</button>
       <button class="utility-button" data-l10n="Close manual">关闭手册</button>

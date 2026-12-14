@@ -1,3 +1,4 @@
+import { surveyTicks } from "../rendering/lunar-field-optics.mjs";
 import * as THREE from "three";
 import { softBeam } from "./lunar-hero-assets.mjs";
 import { goldBlanket } from "../rendering/lunar-trim-sheet.mjs";
@@ -204,25 +205,17 @@ export function createLunarSurvey(scene, height) {
       lens.finish();
     }
     housing.finish();
-    // Interactive visual feedback: concentric seismic ground waves (index 0) or sweeping VNIR laser fan (index 1).
+    // The seismometer's trigger is a low-contrast engraved ruler, not a halo.
     let fx;
     if (index === 0) {
-      const rings = Array.from({ length: 3 }, () => {
-        const mat = new THREE.MeshBasicMaterial({
-          color: new THREE.Color().setRGB(0.45, 2.4, 2.2), toneMapped: false, transparent: true, opacity: 0,
-          side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-        });
-        const mesh = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.22, 32), mat);
-        mesh.rotation.x = -TURN;
-        mesh.position.y = 0.04;
-        mesh.visible = false;
-        station.add(mesh);
-        return { mesh, mat };
-      });
-      fx = { rings };
+      const graduations = surveyTicks(0.76,{count:20,opacity:0.53});
+      graduations.rotation.x = -TURN;
+      graduations.position.y = 0.052;
+      station.add(graduations);
+      fx = { graduations };
     } else {
-      const fanMat = softBeam(new THREE.Color().setRGB(0.31, 1.91, 1.68), true);
-      const fanGeo = new THREE.CylinderGeometry(0.033, 0.28, 1.35, 20, 1, true);
+      const fanMat = softBeam(new THREE.Color().setRGB(0.52, 0.84, 0.82), true);
+      const fanGeo = new THREE.CylinderGeometry(0.018, 0.155, 1.35, 20, 1, true);
       // The objective looks along local +Z; positive pitch aims it down at the soil.
       fanGeo.translate(0, -0.675, 0);
       fanGeo.rotateX(-TURN);
@@ -247,22 +240,15 @@ export function createLunarSurvey(scene, height) {
       if (index === 0) {
         const hammer = active ? Math.sin(time * 28) * 0.0045 * smooth(progress, 0.15, 0.35) : 0;
         articulated.position.y = 0.133 - station.deployment * smooth(progress, 0, 0.29) * 0.043 + hammer;
-        for (let r = 0; r < fx.rings.length; r++) {
-          const { mesh, mat } = fx.rings[r];
-          mesh.visible = active && progress > 0.15;
-          if (mesh.visible) {
-            const wave = (time * 0.85 + r / fx.rings.length) % 1;
-            mesh.scale.setScalar(0.8 + wave * 6.5);
-            mat.opacity = (1 - wave) * 0.55;
-          }
-        }
+        fx.graduations.material.opacity = active ? 0.64 + 0.09*Math.sin(time*8.0) : 0.39;
+
       } else {
         articulated.rotation.x = station.deployment * (0.58 + 0.17 * sample);
         articulated.rotation.y = station.deployment * (sample - 0.5) * 0.64;
         fx.fan.visible = active && progress > 0.12;
         if (fx.fan.visible) {
           fx.fanMat.uniforms.pulseTime.value = time;
-          fx.fanMat.uniforms.gain.value = station.deployment;
+          fx.fanMat.uniforms.gain.value = station.deployment * 0.52;
         }
       }
     }
