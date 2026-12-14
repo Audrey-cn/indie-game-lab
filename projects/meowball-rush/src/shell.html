@@ -304,6 +304,13 @@
   </style>
 </head>
 <body>
+  <div class="overlay center-overlay" id="graphics-error" role="alertdialog" aria-labelledby="graphics-title" aria-describedby="graphics-message" hidden>
+    <div class="modal-box">
+      <h2 id="graphics-title">猫球暂时无法显示</h2>
+      <p id="graphics-message" style="margin:12px 0;line-height:1.6"></p>
+      <button class="gbtn gbtn-play" id="btn-reload">重新加载游戏</button>
+    </div>
+  </div>
   <div id="app">
     <canvas id="gl-canvas"></canvas>
 
@@ -434,7 +441,7 @@
         </div>
         <div class="cta-row" style="flex-direction:column;gap:8px;margin-top:6px">
           <button class="gbtn gbtn-play" id="btn-res-next">➡️ 直接进入下一关</button>
-          <button class="gbtn gbtn-pink" id="btn-res-share">📸 生成 / 分享通关海报</button>
+          <button class="gbtn gbtn-pink" id="btn-res-share">📸 生成 / 分享本局海报</button>
           <div class="cta-row" style="margin-top:0">
             <button class="gbtn gbtn-gold" id="btn-res-retry">🔄 重刷本关</button>
             <button class="gbtn gbtn-dark" id="btn-res-lobby">🏠 大厅</button>
@@ -446,8 +453,8 @@
     <!-- Shareable 9:16 Clear Poster Preview Modal -->
     <div class="overlay center-overlay" id="poster-modal" hidden style="z-index:50">
       <div class="modal-box" style="padding:14px">
-        <div class="badge-tag">📸 专属通关战报海报</div>
-        <img id="poster-img" class="poster-preview-img" alt="通关海报">
+        <div class="badge-tag">📸 专属战报海报</div>
+        <img id="poster-img" class="poster-preview-img" alt="本局海报">
         <div class="cta-row" style="margin-top:8px">
           <button class="gbtn gbtn-pink" id="btn-poster-share">📤 分享给好友</button>
           <button class="gbtn gbtn-gold" id="btn-poster-save">💾 保存图片</button>
