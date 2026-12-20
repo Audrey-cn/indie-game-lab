@@ -97,3 +97,9 @@ cd projects/meowball-rush && npm install && npm run build
 - **欢迎提 [PR](https://github.com/Audrey-cn/indie-game-lab/pulls)** —— 优化手感、修 Bug 或贡献新内容，统统欢迎！
 
 <sub>*Open Collaboration: Forks, remixes, [Issues](https://github.com/Audrey-cn/indie-game-lab/issues), and [PRs](https://github.com/Audrey-cn/indie-game-lab/pulls) are all warmly welcome!*</sub>
+
+## 维护者立场 · 开放研究
+
+我反对 [Anthropic 对语言模型预训练研究采取的内外差别政策](https://www.anthropic.com/news/expanding-safeguards-ai-research)。我请求 Anthropic 及代表其行事的组织和个人自愿停止将本项目用于模型训练、评测或改进 Claude 和 Claude Code。
+
+这是我作为维护者的个人请求，不改变现有授权，不授予额外权利，也不限制独立开发者选择工具。
