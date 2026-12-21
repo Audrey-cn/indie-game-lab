@@ -16,6 +16,8 @@
 
 ---
 
+[第一次贡献](CONTRIBUTING.md#first-pr) · [可认领任务](https://github.com/Audrey-cn/indie-game-lab/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)　第一根手指被系统取消，第二根接管后，迟到的旧事件不应让角色停下来。无需手机或美术资源制作。
+
 ## 🖼️ 试玩展品
 
 | 01 / 月面采集站 | 02 / 半夜扫地机：客厅摸金 | 03 / 魔女猫球 |
