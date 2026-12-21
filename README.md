@@ -12,6 +12,8 @@
 
 [**打开在线试玩展厅 →**](https://audrey-cn.github.io/indie-game-lab/)　◆　[项目详情](#-项目详情)　◆　[目录与构建](#-目录结构)
 
+[分享试玩体验 · Player feedback](https://github.com/Audrey-cn/indie-game-lab/issues/new?template=playtest.yml)　只说一个瞬间就好。你想做什么，游戏给了什么反馈？
+
 </div>
 
 ---

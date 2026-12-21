@@ -1,0 +1,51 @@
+name: "试玩体验 / Player feedback"
+description: "分享一个顺手或困惑的瞬间，不用写代码。 Tell us about one moment in a game."
+title: "[Playtest] "
+body:
+  - type: markdown
+    attributes:
+      value: "公开提交，请勿附上账号、存档或私人信息。如有不适请停止。 This is public. Omit personal details and saves. Stop if uncomfortable."
+  - type: dropdown
+    id: game
+    attributes:
+      label: "游戏 / Game"
+      options:
+        - "月面采集站 / Lunar Field Station"
+        - "半夜扫地机 / Roomba Raid"
+        - "魔女猫球 / Meowball Rush"
+    validations:
+      required: true
+  - type: dropdown
+    id: controls
+    attributes:
+      label: "操作方式 / Controls"
+      options:
+        - "触屏 / Touch"
+        - "键盘或鼠标 / Keyboard or mouse"
+        - "手柄 / Controller"
+        - "其他或混用 / Other or mixed"
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: "设备、浏览器与大致游玩时长 / Device, browser and approximate play time"
+      placeholder: "Android · Chrome · 3 min"
+  - type: textarea
+    id: moment
+    attributes:
+      label: "当时想做什么？ / What were you trying to do?"
+      description: "写下场景、操作和预期。 Include the scene, action and expected result."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "实际发生了什么？ / What happened?"
+      description: "哪里顺手或让你犹豫？ What felt natural or made you hesitate?"
+    validations:
+      required: true
+  - type: input
+    id: change
+    attributes:
+      label: "最希望保留或改变的一点 / One thing to keep or change"
